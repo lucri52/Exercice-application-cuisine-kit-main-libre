@@ -23,7 +23,15 @@
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "@jamsch/expo-speech-recognition",
+        {
+          "microphonePermission": "Autoriser Let Em Cook à utiliser le microphone.",
+          "speechRecognitionPermission": "Autoriser Let Em Cook à utiliser la reconnaissance vocale.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
