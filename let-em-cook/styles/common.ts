@@ -314,4 +314,249 @@ export const commonStyles = StyleSheet.create({
     width: 45,
     height: 50,
   },
+
+  homeInfoTextRow: {
+    marginTop: 10,
+    alignItems: 'center',
+  },
+
+  homeInfoTextSmallRow: {
+    marginTop: 6,
+    alignItems: 'center',
+  },
+
+  homeInfoText: {
+    color: '#5C4033',
+    fontSize: 13,
+  },
+
+  homeHelpButtonWrapper: {
+    marginTop: 8,
+    alignItems: 'center',
+  },
+
+  homeHelpButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#E9DCCF',
+  },
+
+  homeHelpButtonText: {
+    color: '#5C4033',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  homeRecognizedWrapper: {
+    marginTop: 12,
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+
+  homeRecognizedText: {
+    color: '#5C4033',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+
+  homeActionText: {
+    color: '#5C4033',
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+
+  homeHelpModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+
+  homeHelpModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFF8F2',
+    borderRadius: 20,
+    padding: 20,
+  },
+
+  homeHelpModalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#5C4033',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+
+  homeHelpModalCommand: {
+    color: '#5C4033',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+
+  homeHelpModalLastCommand: {
+    color: '#5C4033',
+    fontSize: 14,
+    marginBottom: 16,
+  },
+
+  homeHelpModalCloseButton: {
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: '#E9DCCF',
+  },
+
+  homeHelpModalCloseText: {
+    color: '#5C4033',
+    fontWeight: '600',
+  },
+
+  settingsSpeechModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+
+  // Carte principale de la modal de test Android speech
+  settingsSpeechModalCard: {
+    backgroundColor: '#FFF8F2',
+    borderRadius: 20,
+    padding: 20,
+    gap: 14,
+  },
+
+  // Titre de la modal
+  settingsSpeechModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#3D2B1F',
+  },
+
+  // Texte normal dans la modal
+  settingsSpeechModalText: {
+    color: '#5C4033',
+    lineHeight: 22,
+  },
+
+  // Ligne d’info dans la modal ("Variante demandée", etc.)
+  settingsSpeechModalLine: {
+    color: '#5C4033',
+  },
+
+  // Valeur mise en évidence dans une ligne
+  settingsSpeechModalLineValue: {
+    fontWeight: '700',
+  },
+
+  // Erreur dans la modal
+  settingsSpeechModalErrorText: {
+    color: '#B42318',
+  },
+
+  // Container pour la question de confirmation
+  settingsSpeechModalConfirmBlock: {
+    gap: 12,
+  },
+
+  // Ligne de texte "Mot reconnu : ..."
+  settingsSpeechModalRecognizedLine: {
+    color: '#5C4033',
+  },
+
+  // "Est-ce correct ?"
+  settingsSpeechModalConfirmLabel: {
+    color: '#5C4033',
+    fontWeight: '700',
+  },
+
+  // Ligne de boutons Oui / Non
+  settingsSpeechModalConfirmButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+
+  // Bouton "Oui"
+  settingsSpeechModalYesButton: {
+    flex: 1,
+    backgroundColor: '#2E7D32',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+
+  // Bouton "Non"
+  settingsSpeechModalNoButton: {
+    flex: 1,
+    backgroundColor: '#B42318',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+
+  // Texte des boutons "Oui" / "Non" / "Tester" / "Continuer" / "Quitter"
+  settingsSpeechModalPrimaryButtonText: {
+    color: '#FFF',
+    fontWeight: '700',
+  },
+
+  // Bouton "Tester"
+  settingsSpeechModalTestButton: {
+    backgroundColor: '#8B5E3C',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+
+  // Bouton "Tester" désactivé
+  settingsSpeechModalTestButtonDisabled: {
+    backgroundColor: '#BCAEA1',
+  },
+
+  // Bouton "Continuer"
+  settingsSpeechModalContinueButton: {
+    backgroundColor: '#2E7D32',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+
+  // Bouton "Continuer" désactivé
+  settingsSpeechModalContinueButtonDisabled: {
+    backgroundColor: '#BCAEA1',
+  },
+
+  // Bouton "Quitter"
+  settingsSpeechModalQuitButton: {
+    backgroundColor: '#E8D8C8',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+
+  // Texte du bouton "Quitter"
+  settingsSpeechModalQuitButtonText: {
+    color: '#3D2B1F',
+    fontWeight: '700',
+  },
+
+  // Message de succès "Test validé..."
+  settingsSpeechModalSuccessText: {
+    color: '#2E7D32',
+    fontWeight: '700',
+  },
+
+  // ScrollView style pour settings
+  settingsScroll: {
+    flex: 1,
+  },
+
+  settingsScrollContent: {
+    paddingBottom: 120,
+  },
 });
