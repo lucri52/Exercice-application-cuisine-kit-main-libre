@@ -219,6 +219,8 @@ export default function HomeScreen() {
       'choisi',
       'selectionne',
       'selectionner',
+      'cette recette',
+      "celle-la",
     ];
 
     const settingsCommands = [

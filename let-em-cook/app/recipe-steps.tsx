@@ -2,45 +2,55 @@ import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
 import { commonStyles } from '@/styles/common';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from '@jamsch/expo-speech-recognition';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import React, {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
 } from 'react';
 import {
-    AppState,
-    Dimensions,
-    FlatList,
-    Image,
-    Modal,
-    NativeScrollEvent,
-    NativeSyntheticEvent,
-    Pressable,
-    Text,
-    View,
+  Alert,
+  AppState,
+  Dimensions,
+  FlatList,
+  Image,
+  Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  Text,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const STEP_KEY_PREFIX = 'recipe_step_';
+const LOCALE_KEY = 'speech_locale';
 const { width } = Dimensions.get('window');
 
 const CARD_WIDTH = width - 64;
 const CARD_SPACING = 16;
 const SIDE_PADDING = (width - CARD_WIDTH) / 2;
+const ITEM_FULL_SIZE = CARD_WIDTH + CARD_SPACING;
 const FINISH_REDIRECT_DELAY = 7000;
+const COMMAND_COOLDOWN_MS = 900;
 
-type ModalType = 'ingredients' | 'utensils' | null;
+type ModalType = 'ingredients' | 'utensils' | 'help' | null;
 
 type RecipeCard = {
   type: 'intro' | 'step' | 'finish';
   text: string;
 };
+
+type SpeechLocale = 'fr-BE' | 'fr-FR' | 'fr-CA' | 'fr-CH';
 
 export default function RecipeStepsScreen() {
   const { id, startAtIntro } = useLocalSearchParams<{
@@ -53,8 +63,22 @@ export default function RecipeStepsScreen() {
   const appStateRef = useRef(AppState.currentState);
   const shouldResumeOnFocusRef = useRef(false);
 
+  const screenFocusedRef = useRef(false);
+  const recognitionActiveRef = useRef(false);
+  const restartingRef = useRef(false);
+  const permissionGrantedRef = useRef(false);
+  const navigatingRef = useRef(false);
+
+  const currentCardIndexRef = useRef(0);
+  const lastHandledSignatureRef = useRef('');
+  const lastHandledAtRef = useRef(0);
+
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [modalType, setModalType] = useState<ModalType>(null);
+  const [recognizedCommand, setRecognizedCommand] = useState('');
+  const [lastAction, setLastAction] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
 
   const dish = dishes.find((item) => item.id === id);
 
@@ -64,7 +88,8 @@ export default function RecipeStepsScreen() {
     return [
       {
         type: 'intro',
-        text: 'Vous allez suivre la recette. Êtes-vous prêt ? Si oui, slidez vers la gauche pour commencer !',
+        text:
+          'Vous allez suivre la recette. Veuillez dire étape suivante ou étape précédente pour avancer.',
       },
       ...dish.steps.map((step) => ({
         type: 'step' as const,
@@ -77,6 +102,59 @@ export default function RecipeStepsScreen() {
     ];
   }, [dish]);
 
+  const normalizeText = (text: string) =>
+    text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\w\s-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const escapeRegExp = (value: string) =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const matchesExactCommand = (text: string, commands: string[]) =>
+    commands.some((command) => normalizeText(text) === normalizeText(command));
+
+  const matchesPhraseCommand = (text: string, commands: string[]) => {
+    const normalized = normalizeText(text);
+
+    return commands.some((command) => {
+      const normalizedCommand = normalizeText(command);
+      const regex = new RegExp(
+        `(^|\\s)${escapeRegExp(normalizedCommand)}($|\\s)`
+      );
+      return regex.test(normalized);
+    });
+  };
+
+  const isBlockingModalOpen = modalType !== null;
+
+  const setCurrentCardIndexSafe = useCallback(
+    (index: number) => {
+      const safeIndex = Math.max(0, Math.min(index, Math.max(cards.length - 1, 0)));
+      currentCardIndexRef.current = safeIndex;
+      setCurrentCardIndex(safeIndex);
+    },
+    [cards.length]
+  );
+
+  const shouldIgnoreCommand = useCallback((signature: string) => {
+    const now = Date.now();
+
+    if (
+      signature === lastHandledSignatureRef.current &&
+      now - lastHandledAtRef.current < COMMAND_COOLDOWN_MS
+    ) {
+      return true;
+    }
+
+    lastHandledSignatureRef.current = signature;
+    lastHandledAtRef.current = now;
+    return false;
+  }, []);
+
   const clearRedirectTimeout = useCallback(() => {
     if (redirectTimeoutRef.current) {
       clearTimeout(redirectTimeoutRef.current);
@@ -84,25 +162,152 @@ export default function RecipeStepsScreen() {
     }
   }, []);
 
+  const stopRecognitionNow = useCallback(() => {
+    recognitionActiveRef.current = false;
+    restartingRef.current = false;
+    setIsListening(false);
+
+    try {
+      ExpoSpeechRecognitionModule.stop();
+    } catch {}
+
+    try {
+      ExpoSpeechRecognitionModule.abort();
+    } catch {}
+  }, []);
+
   const stopEverything = useCallback(() => {
     clearRedirectTimeout();
     Speech.stop();
-  }, [clearRedirectTimeout]);
+    stopRecognitionNow();
+  }, [clearRedirectTimeout, stopRecognitionNow]);
 
-  const speakText = useCallback((text: string) => {
-    Speech.stop();
-    Speech.speak(text, {
-      language: 'fr-FR',
-      pitch: 1,
-      rate: 0.95,
+  const speakText = useCallback(
+    (text: string) => {
+      Speech.stop();
+      Speech.speak(text, {
+        language: selectedLocale,
+        pitch: 1,
+        rate: 0.95,
+      });
+    },
+    [selectedLocale]
+  );
+
+  const scrollToCard = useCallback(
+    (index: number) => {
+      const safeIndex = Math.max(0, Math.min(index, cards.length - 1));
+      setCurrentCardIndexSafe(safeIndex);
+
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToIndex({
+          index: safeIndex,
+          animated: true,
+          viewPosition: 0.5,
+        });
+      });
+    },
+    [cards.length, setCurrentCardIndexSafe]
+  );
+
+  const goToNextCard = useCallback(() => {
+    const nextIndex = currentCardIndexRef.current + 1;
+
+    if (nextIndex >= cards.length) {
+      setLastAction('Déjà sur la dernière étape');
+      return;
+    }
+
+    setLastAction('Étape suivante');
+    scrollToCard(nextIndex);
+  }, [cards.length, scrollToCard]);
+
+  const goToPreviousCard = useCallback(() => {
+    const previousIndex = currentCardIndexRef.current - 1;
+
+    if (previousIndex < 0) {
+      setLastAction('Déjà sur la première carte');
+      return;
+    }
+
+    setLastAction('Étape précédente');
+    scrollToCard(previousIndex);
+  }, [scrollToCard]);
+
+  const goToFinish = useCallback(() => {
+    if (!cards.length) return;
+    setLastAction('Fin de recette');
+    scrollToCard(cards.length - 1);
+  }, [cards.length, scrollToCard]);
+
+  const openSettings = useCallback(() => {
+    if (navigatingRef.current) return;
+
+    navigatingRef.current = true;
+    setLastAction('Ouverture des paramètres');
+    stopEverything();
+
+    router.push('/settings');
+
+    setTimeout(() => {
+      navigatingRef.current = false;
+    }, 1000);
+  }, [stopEverything]);
+
+  const goHome = useCallback(() => {
+    if (navigatingRef.current) return;
+
+    navigatingRef.current = true;
+    setLastAction('Retour au menu principal');
+    stopEverything();
+
+    router.replace('/');
+
+    setTimeout(() => {
+      navigatingRef.current = false;
+    }, 1000);
+  }, [stopEverything]);
+
+  const goBackToRecipe = useCallback(() => {
+    if (!dish || navigatingRef.current) return;
+
+    navigatingRef.current = true;
+    setLastAction('Retour à la recette');
+    stopEverything();
+
+    router.replace({
+      pathname: '/recipe',
+      params: { id: dish.id },
     });
-  }, []);
+
+    setTimeout(() => {
+      navigatingRef.current = false;
+    }, 1000);
+  }, [dish, stopEverything]);
+
+  const openIngredientsModal = useCallback(() => {
+    stopEverything();
+    setModalType('ingredients');
+    setLastAction('Ouverture des ingrédients');
+  }, [stopEverything]);
+
+  const openUtensilsModal = useCallback(() => {
+    stopEverything();
+    setModalType('utensils');
+    setLastAction('Ouverture des ustensiles');
+  }, [stopEverything]);
+
+  const openHelpModal = useCallback(() => {
+    stopEverything();
+    setModalType('help');
+    setLastAction("Ouverture de l'aide");
+  }, [stopEverything]);
 
   const resumeCurrentCardSpeech = useCallback(() => {
     if (modalType !== null) return;
     if (!cards.length) return;
 
-    const currentCard = cards[currentCardIndex];
+    const currentCard = cards[currentCardIndexRef.current];
     if (!currentCard) return;
 
     clearRedirectTimeout();
@@ -114,15 +319,339 @@ export default function RecipeStepsScreen() {
         router.replace('/');
       }, FINISH_REDIRECT_DELAY);
     }
-  }, [modalType, cards, currentCardIndex, clearRedirectTimeout, speakText]);
+  }, [modalType, cards, clearRedirectTimeout, speakText]);
 
   const closeModalAndResumeStep = useCallback(() => {
     setModalType(null);
 
     setTimeout(() => {
       resumeCurrentCardSpeech();
-    }, 150);
+      startVoiceNavigation();
+    }, 180);
   }, [resumeCurrentCardSpeech]);
+
+  const speakModalContent = () => {
+    if (!dish) return;
+
+    if (modalType === 'help') {
+      speakText(
+        "Commandes disponibles. Étape suivante. Étape précédente. Terminer. Ingrédients. Ustensiles. Retour à la recette. Ouvre les paramètres. Menu principal."
+      );
+      return;
+    }
+
+    const list =
+      modalType === 'ingredients'
+        ? dish.ingredients
+        : modalType === 'utensils'
+        ? dish.utensils
+        : [];
+
+    if (!list.length) return;
+
+    speakText(list.join('. '));
+  };
+
+  const ensurePermission = async () => {
+    if (permissionGrantedRef.current) return true;
+
+    const permission =
+      await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+
+    permissionGrantedRef.current = permission.granted;
+    return permission.granted;
+  };
+
+  const startVoiceNavigation = useCallback(async () => {
+    try {
+      if (!screenFocusedRef.current) return;
+      if (recognitionActiveRef.current) return;
+      if (navigatingRef.current) return;
+      if (isBlockingModalOpen) return;
+
+      const granted = await ensurePermission();
+
+      if (!granted) {
+        Alert.alert(
+          'Permission refusée',
+          "L'accès au microphone est nécessaire pour utiliser la navigation vocale."
+        );
+        return;
+      }
+
+      const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
+      const localeToUse =
+        savedLocale === 'fr-BE' ||
+        savedLocale === 'fr-FR' ||
+        savedLocale === 'fr-CA' ||
+        savedLocale === 'fr-CH'
+          ? savedLocale
+          : 'fr-BE';
+
+      setSelectedLocale(localeToUse);
+
+      const defaultService =
+        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
+
+      const servicePackage =
+        typeof defaultService === 'string'
+          ? defaultService
+          : defaultService?.packageName;
+
+      recognitionActiveRef.current = true;
+
+      ExpoSpeechRecognitionModule.start({
+        lang: localeToUse,
+        interimResults: false,
+        maxAlternatives: 1,
+        continuous: true,
+        requiresOnDeviceRecognition: false,
+        addsPunctuation: false,
+        androidRecognitionServicePackage: servicePackage,
+      });
+    } catch {
+      recognitionActiveRef.current = false;
+    }
+  }, [isBlockingModalOpen]);
+
+  const restartVoiceNavigation = useCallback(() => {
+    if (!screenFocusedRef.current) return;
+    if (restartingRef.current) return;
+    if (navigatingRef.current) return;
+    if (isBlockingModalOpen) return;
+
+    restartingRef.current = true;
+    recognitionActiveRef.current = false;
+
+    setTimeout(async () => {
+      try {
+        if (
+          screenFocusedRef.current &&
+          !navigatingRef.current &&
+          !isBlockingModalOpen
+        ) {
+          await startVoiceNavigation();
+        }
+      } finally {
+        restartingRef.current = false;
+      }
+    }, 300);
+  }, [isBlockingModalOpen, startVoiceNavigation]);
+
+  const executeVoiceCommand = useCallback(
+    (rawText: string) => {
+      const text = normalizeText(rawText);
+      if (!text) return;
+
+      const backCommands = [
+        'retour a la recette',
+        'retour recette',
+        'revenir a la recette',
+        'quitter les etapes',
+        'sortir des etapes',
+      ];
+
+      const homeCommands = [
+        'menu principal',
+        'retour a l accueil',
+        'retour accueil',
+        'aller a l accueil',
+        'ouvre l accueil',
+        'ouvrir l accueil',
+      ];
+
+      const settingsCommands = [
+        'ouvre les parametres',
+        'ouvrir les parametres',
+        'ouvre parametres',
+        'ouvrir parametres',
+        'parametres',
+        'reglages',
+        'options',
+        'settings',
+      ];
+
+      const ingredientCommands = [
+        'ingredient',
+        'ingredients',
+        'ouvre les ingredients',
+        'ouvrir les ingredients',
+        'montre les ingredients',
+      ];
+
+      const utensilCommands = [
+        'ustensile',
+        'ustensiles',
+        'ouvre les ustensiles',
+        'ouvrir les ustensiles',
+        'montre les ustensiles',
+      ];
+
+      const helpCommands = [
+        'aide',
+        'ouvre aide',
+        'ouvrir aide',
+        'commandes',
+        'aide vocale',
+      ];
+
+      const finishCommands = [
+        'terminer',
+        'termine',
+        'fin de recette',
+        'aller a la fin',
+        'va a la fin',
+        'recette terminee',
+        'finir la recette',
+      ];
+
+      const previousCommands = [
+        'etape precedente',
+        'recette precedente',
+        'slide precedente',
+        'precedente',
+        'precedent',
+      ];
+
+      const nextCommands = [
+        'etape suivante',
+        'recette suivante',
+        'slide suivante',
+        'suivante',
+        'suivant',
+      ];
+
+      const currentIndex = currentCardIndexRef.current;
+
+      if (matchesExactCommand(text, backCommands)) {
+        if (shouldIgnoreCommand(`back:${currentIndex}`)) return;
+        goBackToRecipe();
+        return;
+      }
+
+      if (matchesExactCommand(text, homeCommands)) {
+        if (shouldIgnoreCommand(`home:${currentIndex}`)) return;
+        goHome();
+        return;
+      }
+
+      if (matchesExactCommand(text, settingsCommands)) {
+        if (shouldIgnoreCommand(`settings:${currentIndex}`)) return;
+        openSettings();
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, ingredientCommands) ||
+        matchesPhraseCommand(text, ingredientCommands)
+      ) {
+        if (shouldIgnoreCommand(`ingredients:${currentIndex}`)) return;
+        openIngredientsModal();
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, utensilCommands) ||
+        matchesPhraseCommand(text, utensilCommands)
+      ) {
+        if (shouldIgnoreCommand(`utensils:${currentIndex}`)) return;
+        openUtensilsModal();
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, helpCommands) ||
+        matchesPhraseCommand(text, helpCommands)
+      ) {
+        if (shouldIgnoreCommand(`help:${currentIndex}`)) return;
+        openHelpModal();
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, previousCommands) ||
+        matchesPhraseCommand(text, previousCommands)
+      ) {
+        if (shouldIgnoreCommand(`previous:${currentIndex}`)) return;
+        goToPreviousCard();
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, nextCommands) ||
+        matchesPhraseCommand(text, nextCommands)
+      ) {
+        if (shouldIgnoreCommand(`next:${currentIndex}`)) return;
+        goToNextCard();
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, finishCommands) ||
+        matchesPhraseCommand(text, finishCommands)
+      ) {
+        if (shouldIgnoreCommand(`finish:${currentIndex}`)) return;
+        goToFinish();
+        return;
+      }
+
+      setLastAction('Commande inconnue');
+    },
+    [
+      goBackToRecipe,
+      goHome,
+      openSettings,
+      openIngredientsModal,
+      openUtensilsModal,
+      openHelpModal,
+      goToPreviousCard,
+      goToNextCard,
+      goToFinish,
+      shouldIgnoreCommand,
+    ]
+  );
+
+  useSpeechRecognitionEvent('start', () => {
+    if (!screenFocusedRef.current) return;
+    recognitionActiveRef.current = true;
+    setIsListening(true);
+  });
+
+  useSpeechRecognitionEvent('end', () => {
+    if (!screenFocusedRef.current) return;
+    recognitionActiveRef.current = false;
+    setIsListening(false);
+
+    if (!navigatingRef.current) {
+      restartVoiceNavigation();
+    }
+  });
+
+  useSpeechRecognitionEvent('error', () => {
+    if (!screenFocusedRef.current) return;
+    recognitionActiveRef.current = false;
+    setIsListening(false);
+
+    if (!navigatingRef.current) {
+      restartVoiceNavigation();
+    }
+  });
+
+  useSpeechRecognitionEvent('result', (event) => {
+    if (!screenFocusedRef.current) return;
+    if (navigatingRef.current) return;
+    if (isBlockingModalOpen) return;
+
+    const transcript =
+      event.results?.find((result) => result?.transcript?.trim())?.transcript?.trim() ??
+      event.results?.[0]?.transcript?.trim() ??
+      '';
+
+    if (!transcript) return;
+
+    setRecognizedCommand(transcript);
+    executeVoiceCommand(transcript);
+  });
 
   useEffect(() => {
     return () => {
@@ -132,6 +661,9 @@ export default function RecipeStepsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      screenFocusedRef.current = true;
+      startVoiceNavigation();
+
       if (shouldResumeOnFocusRef.current) {
         shouldResumeOnFocusRef.current = false;
 
@@ -141,9 +673,10 @@ export default function RecipeStepsScreen() {
       }
 
       return () => {
+        screenFocusedRef.current = false;
         stopEverything();
       };
-    }, [resumeCurrentCardSpeech, stopEverything])
+    }, [resumeCurrentCardSpeech, startVoiceNavigation, stopEverything])
   );
 
   useEffect(() => {
@@ -173,7 +706,7 @@ export default function RecipeStepsScreen() {
   useEffect(() => {
     const initScreen = async () => {
       if (!id || !dish) {
-        setCurrentCardIndex(0);
+        setCurrentCardIndexSafe(0);
         return;
       }
 
@@ -184,12 +717,13 @@ export default function RecipeStepsScreen() {
           console.warn('Erreur reset progression recette :', e);
         }
 
-        setCurrentCardIndex(0);
+        setCurrentCardIndexSafe(0);
 
         requestAnimationFrame(() => {
           flatListRef.current?.scrollToIndex({
             index: 0,
             animated: false,
+            viewPosition: 0.5,
           });
         });
 
@@ -204,13 +738,18 @@ export default function RecipeStepsScreen() {
           const parsed = Number(saved);
 
           if (!Number.isNaN(parsed)) {
-            const restoredIndex = parsed + 1;
-            setCurrentCardIndex(restoredIndex);
+            const restoredIndex = Math.max(
+              0,
+              Math.min(parsed + 1, cards.length - 1)
+            );
+
+            setCurrentCardIndexSafe(restoredIndex);
 
             requestAnimationFrame(() => {
               flatListRef.current?.scrollToIndex({
                 index: restoredIndex,
                 animated: false,
+                viewPosition: 0.5,
               });
             });
 
@@ -219,17 +758,21 @@ export default function RecipeStepsScreen() {
           }
         }
 
-        setCurrentCardIndex(0);
+        setCurrentCardIndexSafe(0);
         shouldResumeOnFocusRef.current = false;
       } catch (e) {
         console.warn('Erreur chargement progression recette :', e);
-        setCurrentCardIndex(0);
+        setCurrentCardIndexSafe(0);
         shouldResumeOnFocusRef.current = false;
       }
     };
 
     initScreen();
-  }, [id, dish, startAtIntro]);
+  }, [id, dish, startAtIntro, cards.length, setCurrentCardIndexSafe]);
+
+  useEffect(() => {
+    currentCardIndexRef.current = currentCardIndex;
+  }, [currentCardIndex]);
 
   useEffect(() => {
     if (!dish || cards.length === 0) return;
@@ -277,23 +820,8 @@ export default function RecipeStepsScreen() {
     event: NativeSyntheticEvent<NativeScrollEvent>
   ) => {
     const offsetX = event.nativeEvent.contentOffset.x;
-    const index = Math.round(offsetX / (CARD_WIDTH + CARD_SPACING));
-    setCurrentCardIndex(index);
-  };
-
-  const speakModalContent = () => {
-    if (!dish) return;
-
-    const list =
-      modalType === 'ingredients'
-        ? dish.ingredients
-        : modalType === 'utensils'
-        ? dish.utensils
-        : [];
-
-    if (!list.length) return;
-
-    speakText(list.join('. '));
+    const index = Math.round(offsetX / ITEM_FULL_SIZE);
+    setCurrentCardIndexSafe(index);
   };
 
   const totalCards = cards.length;
@@ -328,6 +856,8 @@ export default function RecipeStepsScreen() {
       ? 'Ingrédients'
       : modalType === 'utensils'
       ? 'Ustensiles'
+      : modalType === 'help'
+      ? 'Commandes disponibles'
       : '';
 
   const modalList =
@@ -364,16 +894,27 @@ export default function RecipeStepsScreen() {
             keyExtractor={(_, index) => `${dish.id}-${index}`}
             horizontal
             showsHorizontalScrollIndicator={false}
-            snapToInterval={CARD_WIDTH + CARD_SPACING}
+            snapToAlignment="center"
+            snapToInterval={ITEM_FULL_SIZE}
             decelerationRate="fast"
             bounces={false}
-            onMomentumScrollEnd={handleMomentumScrollEnd}
+            disableIntervalMomentum
             contentContainerStyle={{ paddingHorizontal: SIDE_PADDING }}
             getItemLayout={(_, index) => ({
-              length: CARD_WIDTH + CARD_SPACING,
-              offset: (CARD_WIDTH + CARD_SPACING) * index,
+              length: ITEM_FULL_SIZE,
+              offset: ITEM_FULL_SIZE * index,
               index,
             })}
+            onMomentumScrollEnd={handleMomentumScrollEnd}
+            onScrollToIndexFailed={(info) => {
+              setTimeout(() => {
+                flatListRef.current?.scrollToIndex({
+                  index: info.index,
+                  animated: true,
+                  viewPosition: 0.5,
+                });
+              }, 100);
+            }}
             renderItem={({ item, index }) => {
               const isIntro = item.type === 'intro';
               const isFinish = item.type === 'finish';
@@ -413,7 +954,7 @@ export default function RecipeStepsScreen() {
                     }}
                   >
                     {isIntro
-                      ? 'Vous allez suivre la recette'
+                      ? 'Navigation vocale'
                       : isFinish
                       ? 'Recette terminée'
                       : `Étape ${index}`}
@@ -465,13 +1006,11 @@ export default function RecipeStepsScreen() {
               justifyContent: 'center',
               gap: 12,
               marginTop: 24,
+              flexWrap: 'wrap',
             }}
           >
             <Pressable
-              onPress={() => {
-                stopEverything();
-                setModalType('utensils');
-              }}
+              onPress={openUtensilsModal}
               style={{
                 backgroundColor: '#F6EEE3',
                 paddingVertical: 12,
@@ -491,10 +1030,7 @@ export default function RecipeStepsScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => {
-                stopEverything();
-                setModalType('ingredients');
-              }}
+              onPress={openIngredientsModal}
               style={{
                 backgroundColor: '#F6EEE3',
                 paddingVertical: 12,
@@ -512,6 +1048,26 @@ export default function RecipeStepsScreen() {
                 Ingrédients
               </Text>
             </Pressable>
+
+            <Pressable
+              onPress={openHelpModal}
+              style={{
+                backgroundColor: '#F6EEE3',
+                paddingVertical: 12,
+                paddingHorizontal: 18,
+                borderRadius: 12,
+              }}
+            >
+              <Text
+                style={{
+                  color: '#3D2B1F',
+                  fontSize: 16,
+                  fontWeight: '600',
+                }}
+              >
+                Aide
+              </Text>
+            </Pressable>
           </View>
 
           <Text
@@ -524,6 +1080,48 @@ export default function RecipeStepsScreen() {
           >
             {currentCardIndex + 1} / {totalCards}
           </Text>
+
+          <View style={{ marginTop: 8, alignItems: 'center' }}>
+            <Text style={{ color: '#F6EEE3', fontSize: 13 }}>
+              Variante vocale : {selectedLocale}
+            </Text>
+          </View>
+
+          <View style={{ marginTop: 6, alignItems: 'center' }}>
+            <Text style={{ color: '#F6EEE3', fontSize: 13 }}>
+              Statut micro : {isListening ? 'écoute active' : 'relance...'}
+            </Text>
+          </View>
+
+          {recognizedCommand ? (
+            <View
+              style={{
+                marginTop: 12,
+                alignItems: 'center',
+                paddingHorizontal: 24,
+              }}
+            >
+              <Text
+                style={{
+                  color: '#F6EEE3',
+                  fontSize: 14,
+                  textAlign: 'center',
+                }}
+              >
+                Entendu : {recognizedCommand}
+              </Text>
+              <Text
+                style={{
+                  color: '#F6EEE3',
+                  fontSize: 13,
+                  textAlign: 'center',
+                  marginTop: 4,
+                }}
+              >
+                Action : {lastAction || 'Aucune'}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         <Modal
@@ -571,19 +1169,48 @@ export default function RecipeStepsScreen() {
                   {modalTitle}
                 </Text>
 
-                {modalList.map((item, index) => (
-                  <Text
-                    key={index}
-                    style={{
-                      fontSize: 16,
-                      color: '#4A382C',
-                      marginBottom: 8,
-                      lineHeight: 24,
-                    }}
-                  >
-                    • {item}
-                  </Text>
-                ))}
+                {modalType === 'help' ? (
+                  <>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • étape suivante
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • étape précédente
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • terminer
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • ingrédients
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • ustensiles
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • retour à la recette
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • ouvre les paramètres
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • menu principal
+                    </Text>
+                  </>
+                ) : (
+                  modalList.map((item, index) => (
+                    <Text
+                      key={index}
+                      style={{
+                        fontSize: 16,
+                        color: '#4A382C',
+                        marginBottom: 8,
+                        lineHeight: 24,
+                      }}
+                    >
+                      • {item}
+                    </Text>
+                  ))
+                )}
 
                 <View
                   style={{
@@ -645,4 +1272,4 @@ export default function RecipeStepsScreen() {
       </View>
     </View>
   );
-}
+} 

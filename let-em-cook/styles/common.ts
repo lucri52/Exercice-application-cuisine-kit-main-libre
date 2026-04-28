@@ -559,4 +559,108 @@ export const commonStyles = StyleSheet.create({
   settingsScrollContent: {
     paddingBottom: 120,
   },
+
+  recipeVoiceInfoRow: {
+  marginTop: 10,
+  alignItems: 'center',
+  },
+
+  recipeVoiceInfoSmallRow: {
+    marginTop: 6,
+    alignItems: 'center',
+  },
+
+  recipeVoiceInfoText: {
+    color: '#5C4033',
+    fontSize: 13,
+  },
+
+  recipeHelpButtonWrapper: {
+    marginTop: 8,
+    alignItems: 'center',
+  },
+
+  recipeHelpButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#E9DCCF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  recipeHelpButtonText: {
+    color: '#5C4033',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  recipeRecognizedWrapper: {
+    marginTop: 12,
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+
+  recipeRecognizedText: {
+    color: '#5C4033',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+
+  recipeActionText: {
+    color: '#5C4033',
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+
+  recipeHelpModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+
+  recipeHelpModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFF8F2',
+    borderRadius: 20,
+    padding: 20,
+  },
+
+  recipeHelpModalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#5C4033',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+
+  recipeHelpModalCommand: {
+    color: '#5C4033',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+
+  recipeHelpModalLastCommand: {
+    color: '#5C4033',
+    fontSize: 14,
+    marginBottom: 16,
+  },
+
+  recipeHelpModalCloseButton: {
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: '#E9DCCF',
+  },
+
+  recipeHelpModalCloseText: {
+    color: '#5C4033',
+    fontWeight: '600',
+  },
 });
