@@ -1,59 +1,115 @@
-# Télécharge whisper-small-cv11-french-ONNX depuis Hugging Face
-# Exécute : .\download-whisper.ps1
-
 $ErrorActionPreference = "Stop"
 
-$ModelRepo  = "onnx-community/whisper-small-cv11-french-ONNX"
-$LocalDir   = ".\assets\models\whisper-onnx"
+$ModelRepo = "qanastek/whisper-tiny-french-cased"
+$SourceDir = ".\models\whisper-tiny-french-cased"
+$OnnxDir   = ".\assets\models\whisper-tiny-french-cased-onnx"
 
-# Vérifie si hf est déjà accessible
-$hf = Get-Command hf -ErrorAction SilentlyContinue
-if (-not $hf) {
-    Write-Host "❌ hf n'est pas installé. Installation de huggingface_hub..."
+function Write-Info($msg) {
+    Write-Host $msg -ForegroundColor Cyan
+}
 
-    try {
-        py -m pip install --user -U "huggingface_hub[cli]"
-    } catch {
-        Write-Host "❌ Echec de l'installation de huggingface_hub." -ForegroundColor Red
-        Write-Host "Assure‑toi que Python 3.x est installé et en PATH."
-        Write-Host "Puis relance ce script."
-        exit 1
+function Write-Ok($msg) {
+    Write-Host $msg -ForegroundColor Green
+}
+
+function Write-Err($msg) {
+    Write-Host $msg -ForegroundColor Red
+}
+
+function Add-PythonScriptsToPath {
+    $candidatePaths = @(
+        "$HOME\AppData\Roaming\Python\Python313\Scripts",
+        "$HOME\AppData\Roaming\Python\Python312\Scripts",
+        "$HOME\AppData\Roaming\Python\Python311\Scripts",
+        "$HOME\AppData\Roaming\Python\Python310\Scripts",
+        "$HOME\AppData\Local\Programs\Python\Python313\Scripts",
+        "$HOME\AppData\Local\Programs\Python\Python312\Scripts",
+        "$HOME\AppData\Local\Programs\Python\Python311\Scripts",
+        "$HOME\AppData\Local\Programs\Python\Python310\Scripts"
+    )
+
+    foreach ($p in $candidatePaths) {
+        if (Test-Path $p) {
+            if (-not ($env:PATH -split ";" | Where-Object { $_ -eq $p })) {
+                $env:PATH += ";$p"
+            }
+        }
     }
 }
 
-# Ajoute le probable dossier d'exécutables Python au PATH
-$UserScripts = "$HOME\AppData\Roaming\Python\Python313\Scripts"
-$SystemScripts = "$HOME\AppData\Local\Programs\Python\Python313\Scripts"
-$PathAdded = $false
-
-if (Test-Path -Path $UserScripts) {
-    $env:PATH += ";$UserScripts"
-    $PathAdded = $true
-}
-
-if (-not $PathAdded -and (Test-Path -Path $SystemScripts)) {
-    $env:PATH += ";$SystemScripts"
-    $PathAdded = $true
-}
-
-$hf = Get-Command hf -ErrorAction SilentlyContinue
-if (-not $hf) {
-    Write-Host "❌ hf reste introuvable après installation." -ForegroundColor Red
-    Write-Host "Vérifie le chemin de Python (py --version) puis relance le script."
-    exit 1
-}
-
-# Crée le dossier de destination
-New-Item -ItemType Directory -Force -Path $LocalDir | Out-Null
-
-# Télécharge le modèle
-Write-Host "🚀 Téléchargement du modèle : $ModelRepo" -ForegroundColor Green
+Write-Info "Checking Python..."
 try {
-    hf download $ModelRepo --local-dir $LocalDir
+    py --version
 } catch {
-    Write-Host "❌ Erreur lors du téléchargement : $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Peut‑être un problème de réseau ou de connexion à Hugging Face."
+    Write-Err "Python is not available via 'py'. Install Python first."
     exit 1
 }
 
-Write-Host "✅ Téléchargement terminé dans $LocalDir" -ForegroundColor Green
+Write-Info "Checking hf command..."
+$hf = Get-Command hf -ErrorAction SilentlyContinue
+
+if (-not $hf) {
+    Write-Info "hf not found. Installing huggingface_hub[cli]..."
+    try {
+        py -m pip install --user -U "huggingface_hub[cli]"
+    }
+    catch {
+        Write-Err "Installation of huggingface_hub[cli] failed."
+        exit 1
+    }
+
+    Add-PythonScriptsToPath
+    $hf = Get-Command hf -ErrorAction SilentlyContinue
+}
+
+if (-not $hf) {
+    Write-Err "hf is still not available after installation."
+    exit 1
+}
+
+Write-Ok ("hf detected at: " + $hf.Source)
+
+Write-Info "Installing export dependencies..."
+try {
+    py -m pip install --user -U transformers optimum onnx onnxruntime torch
+}
+catch {
+    Write-Err "Failed to install Python export dependencies."
+    exit 1
+}
+
+if (-not (Test-Path $SourceDir)) {
+    New-Item -ItemType Directory -Force -Path $SourceDir | Out-Null
+}
+
+if (-not (Test-Path $OnnxDir)) {
+    New-Item -ItemType Directory -Force -Path $OnnxDir | Out-Null
+}
+
+Write-Info ("Downloading source model: " + $ModelRepo)
+try {
+    hf download $ModelRepo --local-dir $SourceDir
+}
+catch {
+    Write-Err ("Download failed: " + $_.Exception.Message)
+    exit 1
+}
+
+Write-Ok "Source model downloaded."
+
+Write-Info "Exporting model to ONNX..."
+try {
+    py -m optimum.exporters.onnx `
+        --model $SourceDir `
+        --task automatic-speech-recognition `
+        $OnnxDir
+}
+catch {
+    Write-Err ("ONNX export failed: " + $_.Exception.Message)
+    exit 1
+}
+
+Write-Ok "ONNX export finished."
+
+Write-Info "Exported files:"
+Get-ChildItem -Force $OnnxDir | Select-Object Name, Length, Mode
