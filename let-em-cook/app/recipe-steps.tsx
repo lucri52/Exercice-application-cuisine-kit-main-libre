@@ -138,8 +138,6 @@ export default function RecipeStepsScreen() {
     });
   };
 
-  const isBlockingModalOpen = modalType !== null;
-
   const setCurrentCardIndexSafe = useCallback(
     (index: number) => {
       const safeIndex = Math.max(0, Math.min(index, Math.max(cards.length - 1, 0)));
@@ -330,6 +328,16 @@ export default function RecipeStepsScreen() {
     }
   }, [cards, clearRedirectTimeout, speakText]);
 
+  const ensurePermission = useCallback(async () => {
+    if (permissionGrantedRef.current) return true;
+
+    const permission =
+      await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+
+    permissionGrantedRef.current = permission.granted;
+    return permission.granted;
+  }, []);
+
   const startVoiceNavigation = useCallback(async () => {
     try {
       if (!screenFocusedRef.current) return;
@@ -337,15 +345,7 @@ export default function RecipeStepsScreen() {
       if (navigatingRef.current) return;
       if (modalTypeRef.current !== null) return;
 
-      const granted = await (async () => {
-        if (permissionGrantedRef.current) return true;
-
-        const permission =
-          await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-
-        permissionGrantedRef.current = permission.granted;
-        return permission.granted;
-      })();
+      const granted = await ensurePermission();
 
       if (!granted) {
         Alert.alert(
@@ -359,7 +359,7 @@ export default function RecipeStepsScreen() {
       if (modalTypeRef.current !== null) return;
 
       const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
-      const localeToUse =
+      const localeToUse: SpeechLocale =
         savedLocale === 'fr-BE' ||
         savedLocale === 'fr-FR' ||
         savedLocale === 'fr-CA' ||
@@ -367,7 +367,7 @@ export default function RecipeStepsScreen() {
           ? savedLocale
           : 'fr-BE';
 
-      setSelectedLocale(localeToUse as SpeechLocale);
+      setSelectedLocale(localeToUse);
 
       if (!screenFocusedRef.current) return;
 
@@ -392,8 +392,9 @@ export default function RecipeStepsScreen() {
       });
     } catch {
       recognitionActiveRef.current = false;
+      setIsListening(false);
     }
-  }, []);
+  }, [ensurePermission]);
 
   const restartVoiceNavigation = useCallback(() => {
     if (!screenFocusedRef.current) return;
@@ -428,12 +429,12 @@ export default function RecipeStepsScreen() {
     }, 180);
   }, [resumeCurrentCardSpeech, startVoiceNavigation]);
 
-  const speakModalContent = () => {
+  const speakModalContent = useCallback(() => {
     if (!dish) return;
 
     if (modalType === 'help') {
       speakText(
-        "Commandes disponibles. Étape suivante. Étape précédente. Terminer. Ingrédients. Ustensiles. Retour à la recette. Ouvre les paramètres. Menu principal."
+        'Commandes disponibles. Étape suivante. Étape précédente. Terminer. Ingrédients. Ustensiles. Retour à la recette. Ouvre les paramètres. Menu principal.'
       );
       return;
     }
@@ -448,7 +449,7 @@ export default function RecipeStepsScreen() {
     if (!list.length) return;
 
     speakText(list.join('. '));
-  };
+  }, [dish, modalType, speakText]);
 
   const executeVoiceCommand = useCallback(
     (rawText: string) => {
@@ -515,7 +516,7 @@ export default function RecipeStepsScreen() {
         'va a la fin',
         'recette terminee',
         'finir la recette',
-        'finir'
+        'finir',
       ];
 
       const settingsCommands = [
@@ -553,17 +554,20 @@ export default function RecipeStepsScreen() {
 
       if (containsOneOf(ingredientCommands)) {
         if (shouldIgnoreCommand(`ingredients-${currentIndex}`)) return;
-        return openIngredientsModal();
+        openIngredientsModal();
+        return;
       }
 
       if (containsOneOf(utensilCommands)) {
         if (shouldIgnoreCommand(`utensils-${currentIndex}`)) return;
-        return openUtensilsModal();
+        openUtensilsModal();
+        return;
       }
 
       if (containsOneOf(helpCommands)) {
         if (shouldIgnoreCommand(`help-${currentIndex}`)) return;
-        return openHelpModal();
+        openHelpModal();
+        return;
       }
 
       if (
@@ -571,7 +575,8 @@ export default function RecipeStepsScreen() {
         matchesPhraseCommand(text, previousCommands)
       ) {
         if (shouldIgnoreCommand(`previous-${currentIndex}`)) return;
-        return goToPreviousCard();
+        goToPreviousCard();
+        return;
       }
 
       if (
@@ -579,7 +584,8 @@ export default function RecipeStepsScreen() {
         matchesPhraseCommand(text, nextCommands)
       ) {
         if (shouldIgnoreCommand(`next-${currentIndex}`)) return;
-        return goToNextCard();
+        goToNextCard();
+        return;
       }
 
       if (
@@ -587,25 +593,29 @@ export default function RecipeStepsScreen() {
         matchesPhraseCommand(text, finishCommands)
       ) {
         if (shouldIgnoreCommand(`finish-${currentIndex}`)) return;
-        return goToFinish();
+        goToFinish();
+        return;
       }
 
       if (matchesExactCommand(text, settingsCommands)) {
         if (shouldIgnoreCommand(`settings-${currentIndex}`)) return;
-        return openSettings();
+        openSettings();
+        return;
       }
 
       if (matchesExactCommand(text, backCommands)) {
         if (shouldIgnoreCommand(`back-${currentIndex}`)) return;
-        return goBackToRecipe();
+        goBackToRecipe();
+        return;
       }
 
       if (matchesExactCommand(text, homeCommands)) {
         if (shouldIgnoreCommand(`home-${currentIndex}`)) return;
-        return goHome();
+        goHome();
+        return;
       }
 
-      setLastAction(`Commande inconnue: ${rawText}`);
+      setLastAction(`Commande inconnue : ${rawText}`);
     },
     [
       goBackToRecipe,
@@ -666,7 +676,7 @@ export default function RecipeStepsScreen() {
         }
       });
 
-      const subResult = addSpeechRecognitionListener('result', (event) => {
+      const subResult = addSpeechRecognitionListener('result', (event: any) => {
         if (!screenFocusedRef.current) return;
         if (navigatingRef.current) return;
         if (modalTypeRef.current !== null) return;
@@ -710,6 +720,7 @@ export default function RecipeStepsScreen() {
           ExpoSpeechRecognitionModule.stop();
         } catch {}
 
+        setIsListening(false);
         Speech.stop();
         clearRedirectTimeout();
       };
@@ -1206,84 +1217,28 @@ export default function RecipeStepsScreen() {
 
                 {modalType === 'help' ? (
                   <>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • étape suivante
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • étape précédente
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • terminer
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • ingrédients
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • ustensiles
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • retour à la recette
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • ouvre les paramètres
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • menu principal
                     </Text>
                   </>
