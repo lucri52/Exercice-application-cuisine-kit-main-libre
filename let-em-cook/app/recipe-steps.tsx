@@ -190,12 +190,14 @@ export default function RecipeStepsScreen() {
   }, [clearRedirectTimeout, stopRecognitionNow]);
 
   const speakText = useCallback(
-    (text: string) => {
+    (text: string, onDone?: () => void) => {
       Speech.stop();
       Speech.speak(text, {
         language: selectedLocale,
         pitch: 1,
         rate: 0.95,
+        onDone,
+        onStopped: onDone,
       });
     },
     [selectedLocale]
@@ -292,24 +294,6 @@ export default function RecipeStepsScreen() {
     }, 1000);
   }, [dish, stopEverything]);
 
-  const openIngredientsModal = useCallback(() => {
-    stopEverything();
-    setModalType('ingredients');
-    setLastAction('Ouverture des ingrédients');
-  }, [stopEverything]);
-
-  const openUtensilsModal = useCallback(() => {
-    stopEverything();
-    setModalType('utensils');
-    setLastAction('Ouverture des ustensiles');
-  }, [stopEverything]);
-
-  const openHelpModal = useCallback(() => {
-    stopEverything();
-    setModalType('help');
-    setLastAction("Ouverture de l'aide");
-  }, [stopEverything]);
-
   const resumeCurrentCardSpeech = useCallback(() => {
     if (modalTypeRef.current !== null) return;
     if (!cards.length) return;
@@ -343,7 +327,6 @@ export default function RecipeStepsScreen() {
       if (!screenFocusedRef.current) return;
       if (recognitionActiveRef.current) return;
       if (navigatingRef.current) return;
-      if (modalTypeRef.current !== null) return;
 
       const granted = await ensurePermission();
 
@@ -356,7 +339,6 @@ export default function RecipeStepsScreen() {
       }
 
       if (!screenFocusedRef.current) return;
-      if (modalTypeRef.current !== null) return;
 
       const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
       const localeToUse: SpeechLocale =
@@ -400,18 +382,13 @@ export default function RecipeStepsScreen() {
     if (!screenFocusedRef.current) return;
     if (restartingRef.current) return;
     if (navigatingRef.current) return;
-    if (modalTypeRef.current !== null) return;
 
     restartingRef.current = true;
     recognitionActiveRef.current = false;
 
     setTimeout(async () => {
       try {
-        if (
-          screenFocusedRef.current &&
-          !navigatingRef.current &&
-          modalTypeRef.current === null
-        ) {
+        if (screenFocusedRef.current && !navigatingRef.current) {
           await startVoiceNavigation();
         }
       } finally {
@@ -422,19 +399,19 @@ export default function RecipeStepsScreen() {
 
   const closeModalAndResumeStep = useCallback(() => {
     setModalType(null);
+    setLastAction('Fermeture de la fenêtre');
 
     setTimeout(() => {
       resumeCurrentCardSpeech();
-      startVoiceNavigation();
     }, 180);
-  }, [resumeCurrentCardSpeech, startVoiceNavigation]);
+  }, [resumeCurrentCardSpeech]);
 
   const speakModalContent = useCallback(() => {
     if (!dish) return;
 
     if (modalType === 'help') {
       speakText(
-        'Commandes disponibles. Étape suivante. Étape précédente. Terminer. Ingrédients. Ustensiles. Retour à la recette. Ouvre les paramètres. Menu principal.'
+        "Commandes disponibles. Étape suivante. Étape précédente. Terminer. Ingrédients. Ustensiles. Retour à la recette. Ouvre les paramètres. Menu principal. Répéter. Fermer les ingrédients. Fermer les ustensiles. Fermer l'aide. Fermer la fenêtre."
       );
       return;
     }
@@ -448,8 +425,54 @@ export default function RecipeStepsScreen() {
 
     if (!list.length) return;
 
-    speakText(list.join('. '));
+    const prefix =
+      modalType === 'ingredients'
+        ? 'Voici les ingrédients.'
+        : 'Voici les ustensiles.';
+
+    speakText(`${prefix} ${list.join('. ')}.`);
   }, [dish, modalType, speakText]);
+
+  const openIngredientsModal = useCallback(() => {
+    clearRedirectTimeout();
+    Speech.stop();
+    setModalType('ingredients');
+    setLastAction('Ouverture des ingrédients');
+
+    setTimeout(() => {
+      if (modalTypeRef.current === 'ingredients' && dish) {
+        speakText(`Voici les ingrédients. ${dish.ingredients.join('. ')}.`);
+      }
+    }, 250);
+  }, [clearRedirectTimeout, dish, speakText]);
+
+  const openUtensilsModal = useCallback(() => {
+    clearRedirectTimeout();
+    Speech.stop();
+    setModalType('utensils');
+    setLastAction('Ouverture des ustensiles');
+
+    setTimeout(() => {
+      if (modalTypeRef.current === 'utensils' && dish) {
+        speakText(`Voici les ustensiles. ${dish.utensils.join('. ')}.`);
+      }
+    }, 250);
+  }, [clearRedirectTimeout, dish, speakText]);
+
+  const openHelpModal = useCallback(() => {
+    clearRedirectTimeout();
+    Speech.stop();
+    setModalType('help');
+    setLastAction("Ouverture de l'aide");
+
+    setTimeout(() => {
+      if (modalTypeRef.current === 'help') {
+        speakText(
+          "Commandes disponibles. Étape suivante. Étape précédente. Terminer. Ingrédients. Ustensiles. Répéter. Retour à la recette. Ouvre les paramètres. Menu principal. Pour fermer cette fenêtre, dites fermer l'aide ou fermer la fenêtre."
+        );
+      }
+    }, 250);
+  }, [clearRedirectTimeout, speakText]);
 
   const executeVoiceCommand = useCallback(
     (rawText: string) => {
@@ -490,6 +513,72 @@ export default function RecipeStepsScreen() {
         'ouvrir aide',
         'commandes',
         'aide vocale',
+      ];
+
+      const repeatCommands = [
+        'repeter',
+        'répéter',
+        'repete',
+        'répète',
+        'repete etape',
+        'répète etape',
+        'repeter etape',
+        'répéter étape',
+        'repeter l etape',
+        'répéter l étape',
+        'relis',
+        'relire',
+        'relecture',
+      ];
+
+      const repeatIngredientsCommands = [
+        'repete les ingredients',
+        'répète les ingrédients',
+        'relis les ingredients',
+        'relis les ingrédients',
+        'redis les ingredients',
+        'redis les ingrédients',
+      ];
+
+      const repeatUtensilsCommands = [
+        'repete les ustensiles',
+        'répète les ustensiles',
+        'relis les ustensiles',
+        'redis les ustensiles',
+      ];
+
+      const closeIngredientsCommands = [
+        'fermer les ingredients',
+        'ferme les ingredients',
+        'fermer ingredients',
+        'ferme ingredients',
+        'fermer la liste des ingredients',
+        'fermer la fenetre des ingredients',
+      ];
+
+      const closeUtensilsCommands = [
+        'fermer les ustensiles',
+        'ferme les ustensiles',
+        'fermer ustensiles',
+        'ferme ustensiles',
+        'fermer la liste des ustensiles',
+        'fermer la fenetre des ustensiles',
+      ];
+
+      const closeHelpCommands = [
+        'fermer aide',
+        'ferme aide',
+        'fermer l aide',
+        'ferme l aide',
+        'fermer les commandes',
+        'fermer la fenetre d aide',
+      ];
+
+      const closeModalGenericCommands = [
+        'fermer la fenetre',
+        'ferme la fenetre',
+        'fermer',
+        'ferme',
       ];
 
       const previousCommands = [
@@ -551,6 +640,80 @@ export default function RecipeStepsScreen() {
 
       const containsOneOf = (commands: string[]) =>
         commands.some((command) => text.includes(normalizeText(command)));
+
+      if (
+        matchesExactCommand(text, repeatIngredientsCommands) ||
+        matchesPhraseCommand(text, repeatIngredientsCommands)
+      ) {
+        if (modalTypeRef.current === 'ingredients') {
+          if (shouldIgnoreCommand(`repeat-ingredients-${currentIndex}`)) return;
+          setLastAction('Répétition des ingrédients');
+          speakModalContent();
+        }
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, repeatUtensilsCommands) ||
+        matchesPhraseCommand(text, repeatUtensilsCommands)
+      ) {
+        if (modalTypeRef.current === 'utensils') {
+          if (shouldIgnoreCommand(`repeat-utensils-${currentIndex}`)) return;
+          setLastAction('Répétition des ustensiles');
+          speakModalContent();
+        }
+        return;
+      }
+
+      if (containsOneOf(closeIngredientsCommands)) {
+        if (modalTypeRef.current === 'ingredients') {
+          if (shouldIgnoreCommand(`close-ingredients-${currentIndex}`)) return;
+          setLastAction('Fermeture des ingrédients');
+          closeModalAndResumeStep();
+        }
+        return;
+      }
+
+      if (containsOneOf(closeUtensilsCommands)) {
+        if (modalTypeRef.current === 'utensils') {
+          if (shouldIgnoreCommand(`close-utensils-${currentIndex}`)) return;
+          setLastAction('Fermeture des ustensiles');
+          closeModalAndResumeStep();
+        }
+        return;
+      }
+
+      if (containsOneOf(closeHelpCommands)) {
+        if (modalTypeRef.current === 'help') {
+          if (shouldIgnoreCommand(`close-help-${currentIndex}`)) return;
+          setLastAction("Fermeture de l'aide");
+          closeModalAndResumeStep();
+        }
+        return;
+      }
+
+      if (containsOneOf(closeModalGenericCommands)) {
+        if (modalTypeRef.current !== null) {
+          if (shouldIgnoreCommand(`close-modal-${currentIndex}`)) return;
+          closeModalAndResumeStep();
+        }
+        return;
+      }
+
+      if (modalTypeRef.current !== null) {
+        setLastAction(`Commande ignorée pendant la fenêtre : ${rawText}`);
+        return;
+      }
+
+      if (
+        matchesExactCommand(text, repeatCommands) ||
+        matchesPhraseCommand(text, repeatCommands)
+      ) {
+        if (shouldIgnoreCommand(`repeat-${currentIndex}`)) return;
+        setLastAction('Répéter l’étape actuelle');
+        resumeCurrentCardSpeech();
+        return;
+      }
 
       if (containsOneOf(ingredientCommands)) {
         if (shouldIgnoreCommand(`ingredients-${currentIndex}`)) return;
@@ -628,6 +791,9 @@ export default function RecipeStepsScreen() {
       goToNextCard,
       goToFinish,
       shouldIgnoreCommand,
+      resumeCurrentCardSpeech,
+      closeModalAndResumeStep,
+      speakModalContent,
     ]
   );
 
@@ -679,7 +845,6 @@ export default function RecipeStepsScreen() {
       const subResult = addSpeechRecognitionListener('result', (event: any) => {
         if (!screenFocusedRef.current) return;
         if (navigatingRef.current) return;
-        if (modalTypeRef.current !== null) return;
 
         const transcript =
           event.results?.find((r: any) => r?.transcript?.trim())?.transcript?.trim() ??
@@ -1231,6 +1396,21 @@ export default function RecipeStepsScreen() {
                     </Text>
                     <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • ustensiles
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • répéter
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • fermer les ingrédients
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • fermer les ustensiles
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • fermer l’aide
+                    </Text>
+                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
+                      • fermer la fenêtre
                     </Text>
                     <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
                       • retour à la recette
