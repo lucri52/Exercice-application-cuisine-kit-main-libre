@@ -663,4 +663,145 @@ export const commonStyles = StyleSheet.create({
     color: '#5C4033',
     fontWeight: '600',
   },
+
+  settingsSpeechModalMeta: {
+    marginTop: 4,
+    fontSize: 13,
+    color: '#8C7B6B',
+  },
+
+  settingsSpeechModalMetaValue: {
+    fontWeight: '600',
+    color: '#3D2B1F',
+  },
+
+  // Section générique dans Settings
+  settingsSection: {
+    marginBottom: 24,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: '#FDF7F0',
+    borderWidth: 1,
+    borderColor: '#E1D2C3',
+  },
+
+  settingsSectionTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#3D2B1F',
+    marginBottom: 8,
+  },
+
+  // Debug box
+  settingsDebugBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#FFF9F3',
+    borderWidth: 1,
+    borderColor: '#E1D2C3',
+  },
+
+  // Chips pour choisir l'écran (Home / Recipe / Recipe Steps)
+  settingsCommandScreenChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D3BDA6',
+    marginRight: 8,
+    backgroundColor: '#FFFFFF',
+  },
+
+  settingsCommandScreenChipActive: {
+    backgroundColor: '#C87A3A',
+    borderColor: '#C87A3A',
+  },
+
+  settingsCommandScreenChipText: {
+    fontSize: 13,
+    color: '#3D2B1F',
+    fontWeight: '500',
+  },
+
+  settingsCommandScreenChipTextActive: {
+    color: '#FFFFFF',
+  },
+
+  // Carte pour chaque action de commande vocale
+  settingsCommandCard: {
+    marginBottom: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: '#E1D2C3',
+  },
+
+  settingsCommandCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  settingsCommandTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#3D2B1F',
+  },
+
+  settingsCommandSubtitle: {
+    marginTop: 2,
+    fontSize: 12,
+    color: '#8C7B6B',
+  },
+
+  settingsCommandAddButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#C87A3A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+
+  settingsCommandWordsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 8,
+    gap: 6,
+  },
+
+  settingsCommandWordChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#F3E0CF',
+  },
+
+  settingsCommandWordChipText: {
+    fontSize: 12,
+    color: '#3D2B1F',
+  },
+
+   modelHelperText: {
+    marginTop: 10,
+    fontSize: 13,
+    color: '#8C7B6B',
+    lineHeight: 18,
+  },
+
+  modelHelperValue: {
+    fontWeight: '600',
+    color: '#3D2B1F',
+  },
+
+    settingsSpeechModalActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+  },
 });

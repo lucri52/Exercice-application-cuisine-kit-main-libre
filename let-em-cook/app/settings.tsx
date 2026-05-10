@@ -1,4 +1,5 @@
 import Header from '@/components/Header';
+import { useVoskModel } from '@/hooks/useVoskModel';
 import { commonStyles } from '@/styles/common';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -23,34 +24,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const MODEL_KEY = 'speech_model';
 const LOCALE_KEY = 'speech_locale';
 
-type SpeechModel = 'android' | 'vosk' | 'whisper';
+type SpeechModel = 'android' | 'vosk';
 type SpeechLocale = 'fr-BE' | 'fr-FR' | 'fr-CA' | 'fr-CH';
 
 type RecognitionServiceLike =
   | string
-  | {
-      packageName?: string;
-      name?: string;
-    };
+  | { packageName?: string; name?: string };
 
 const speechModels = [
   {
     label: 'Android speech',
     value: 'android' as SpeechModel,
     logo: require('@/assets/images/logo/android.png'),
-    speakText: 'modèle Android speech recognizer',
   },
   {
     label: 'Vosk',
     value: 'vosk' as SpeechModel,
     logo: require('@/assets/images/logo/vosk.png'),
-    speakText: 'Le modèle Vosk est encore indisponible',
-  },
-  {
-    label: 'Whisper',
-    value: 'whisper' as SpeechModel,
-    logo: require('@/assets/images/logo/whisper.png'),
-    speakText: 'Le modèle Whisper est encore indisponible',
   },
 ];
 
@@ -61,10 +51,24 @@ const frenchVariants = [
   { label: 'Suisse', value: 'fr-CH' as SpeechLocale },
 ];
 
+const InfoRow = ({ label, value }: { label: string; value: string }) => (
+  <View style={commonStyles.settingsDropdownItem}>
+    <Text style={commonStyles.settingsHelperText}>
+      {label} : <Text style={commonStyles.settingsHelperValue}>{value}</Text>
+    </Text>
+  </View>
+);
+
+const say = (text: string) => {
+  Speech.stop();
+  Speech.speak(text, { language: 'fr-FR', pitch: 1, rate: 0.95 });
+};
+
 export default function SettingsScreen() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [variantDropdownOpen, setVariantDropdownOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
+  const [modelInfoOpen, setModelInfoOpen] = useState(false);
 
   const [selectedModel, setSelectedModel] = useState<SpeechModel>('android');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
@@ -72,11 +76,8 @@ export default function SettingsScreen() {
 
   const [speechModalVisible, setSpeechModalVisible] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [permissionGranted, setPermissionGranted] = useState<boolean | null>(
-    null
-  );
+  const [permissionGranted, setPermissionGranted] = useState<boolean | null>(null);
   const [speechError, setSpeechError] = useState('');
-
   const [recognizedText, setRecognizedText] = useState('');
   const recognizedTextRef = useRef('');
   const [pendingTranscript, setPendingTranscript] = useState('');
@@ -86,49 +87,55 @@ export default function SettingsScreen() {
 
   const [debugLoading, setDebugLoading] = useState(false);
   const [debugError, setDebugError] = useState('');
-  const [defaultRecognitionService, setDefaultRecognitionService] =
-    useState('');
+  const [defaultRecognitionService, setDefaultRecognitionService] = useState('');
   const [recognitionServices, setRecognitionServices] = useState<string[]>([]);
-  const [supportedFrenchLocales, setSupportedFrenchLocales] = useState<
-    string[]
-  >([]);
-  const [installedFrenchLocales, setInstalledFrenchLocales] = useState<
-    string[]
-  >([]);
+  const [supportedFrenchLocales, setSupportedFrenchLocales] = useState<string[]>([]);
+  const [installedFrenchLocales, setInstalledFrenchLocales] = useState<string[]>([]);
 
-  const updateRecognizedText = (value: string) => {
-    recognizedTextRef.current = value;
-    setRecognizedText(value);
+  const [voskTestModalVisible, setVoskTestModalVisible] = useState(false);
+  const [voskPartial, setVoskPartial] = useState('');
+  const [voskResult, setVoskResult] = useState('');
+  const [voskTestError, setVoskTestError] = useState('');
+
+  const vosk = useVoskModel();
+
+  const updateRecognizedText = (v: string) => {
+    recognizedTextRef.current = v;
+    setRecognizedText(v);
   };
 
-  const updateAwaitingConfirmation = (value: boolean) => {
-    awaitingConfirmationRef.current = value;
-    setAwaitingConfirmation(value);
+  const updateAwaitingConfirmation = (v: boolean) => {
+    awaitingConfirmationRef.current = v;
+    setAwaitingConfirmation(v);
   };
 
   const normalizeRecognitionService = (
-    service: RecognitionServiceLike | undefined | null
+    service: RecognitionServiceLike | undefined | null,
   ) => {
     if (!service) return '';
     if (typeof service === 'string') return service;
     return service.packageName || service.name || '';
   };
 
-  const getLocaleOptions = (servicePackage?: string) => ({
-    androidRecognitionServicePackage: servicePackage || undefined,
+  const getLocaleOptions = (pkg?: string) => ({
+    androidRecognitionServicePackage: pkg || undefined,
   });
 
+  const getStatusLabel = (s: string, err: string | null) => {
+    if (s === 'idle') return 'Non chargé';
+    if (s === 'loading') return 'Chargement…';
+    if (s === 'ready') return 'Prêt ✓';
+    if (s === 'error') return `Erreur : ${err ?? 'inconnue'}`;
+    return '';
+  };
+
   useEffect(() => {
-    const init = async () => {
+    (async () => {
       try {
         const savedModel = await AsyncStorage.getItem(MODEL_KEY);
         const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
 
-        if (
-          savedModel === 'android' ||
-          savedModel === 'vosk' ||
-          savedModel === 'whisper'
-        ) {
+        if (savedModel === 'android' || savedModel === 'vosk') {
           setSelectedModel(savedModel);
         }
 
@@ -143,9 +150,7 @@ export default function SettingsScreen() {
       } catch (e) {
         console.warn('Erreur init settings :', e);
       }
-    };
-
-    init();
+    })();
 
     return () => {
       Speech.stop();
@@ -155,20 +160,13 @@ export default function SettingsScreen() {
   }, []);
 
   const askForConfirmation = (transcript: string) => {
-    const cleanTranscript = transcript.trim();
-    if (!cleanTranscript) return;
-    if (awaitingConfirmationRef.current) return;
+    const clean = transcript.trim();
+    if (!clean || awaitingConfirmationRef.current) return;
 
-    setPendingTranscript(cleanTranscript);
+    setPendingTranscript(clean);
     updateAwaitingConfirmation(true);
-
     ExpoSpeechRecognitionModule.stop();
-    Speech.stop();
-    Speech.speak('Est-ce correct ?', {
-      language: 'fr-FR',
-      pitch: 1,
-      rate: 0.95,
-    });
+    say('Est-ce correct ?');
   };
 
   useSpeechRecognitionEvent('start', () => {
@@ -178,46 +176,36 @@ export default function SettingsScreen() {
 
   useSpeechRecognitionEvent('end', () => {
     setIsListening(false);
-
-    const finalTranscript = recognizedTextRef.current.trim();
-
-    if (
-      finalTranscript &&
-      !awaitingConfirmationRef.current &&
-      !pendingTranscript
-    ) {
-      askForConfirmation(finalTranscript);
+    const t = recognizedTextRef.current.trim();
+    if (t && !awaitingConfirmationRef.current && !pendingTranscript) {
+      askForConfirmation(t);
     }
   });
 
   useSpeechRecognitionEvent('error', (event) => {
     setIsListening(false);
-    setSpeechError(event.message || 'Erreur de reconnaissance vocale');
+    setSpeechError(event.message || 'Erreur');
   });
 
   useSpeechRecognitionEvent('result', (event) => {
-    const transcript = event.results?.[0]?.transcript?.trim() ?? '';
-    if (!transcript) return;
+    const t = event.results?.[0]?.transcript?.trim() ?? '';
+    if (!t) return;
 
-    updateRecognizedText(transcript);
+    updateRecognizedText(t);
 
     if (awaitingConfirmationRef.current) return;
-
-    if (event.isFinal) {
-      askForConfirmation(transcript);
-    }
+    if (event.isFinal) askForConfirmation(t);
   });
 
   const selectedSpeechModel =
-    speechModels.find((item) => item.value === selectedModel) ?? speechModels[0];
+    speechModels.find((i) => i.value === selectedModel) ?? speechModels[0];
 
   const selectedVariant =
-    frenchVariants.find((item) => item.value === selectedLocale) ??
-    frenchVariants[0];
+    frenchVariants.find((i) => i.value === selectedLocale) ?? frenchVariants[0];
 
   const progressText = useMemo(
     () => `${validatedWords.length}/3`,
-    [validatedWords.length]
+    [validatedWords.length],
   );
 
   const resetSpeechTestState = () => {
@@ -237,81 +225,22 @@ export default function SettingsScreen() {
     setSpeechModalVisible(false);
   };
 
-  const loadSpeechDebugInfo = async () => {
-    try {
-      setDebugLoading(true);
-      setDebugError('');
-
-      const defaultServiceRaw =
-        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
-      const defaultServicePackage = normalizeRecognitionService(defaultServiceRaw);
-      setDefaultRecognitionService(defaultServicePackage || 'inconnu');
-
-      const servicesRaw =
-        ExpoSpeechRecognitionModule.getSpeechRecognitionServices?.() ?? [];
-      const normalizedServices = Array.isArray(servicesRaw)
-        ? servicesRaw
-            .map((service) =>
-              normalizeRecognitionService(service as RecognitionServiceLike)
-            )
-            .filter(Boolean)
-        : [];
-      setRecognitionServices(normalizedServices);
-
-      const localesResult = await ExpoSpeechRecognitionModule.getSupportedLocales(
-        getLocaleOptions(defaultServicePackage)
-      );
-
-      const locales = Array.isArray(localesResult?.locales)
-        ? localesResult.locales
-        : [];
-      const installed = Array.isArray(localesResult?.installedLocales)
-        ? localesResult.installedLocales
-        : [];
-
-      setSupportedFrenchLocales(
-        locales.filter((locale: string) =>
-          locale.toLowerCase().startsWith('fr')
-        )
-      );
-      setInstalledFrenchLocales(
-        installed.filter((locale: string) =>
-          locale.toLowerCase().startsWith('fr')
-        )
-      );
-    } catch (e: any) {
-      setDebugError(
-        e?.message ?? 'Impossible de récupérer les informations techniques'
-      );
-    } finally {
-      setDebugLoading(false);
-    }
-  };
-
   const resolveSupportedLocale = async (
-    locale: SpeechLocale
+    locale: SpeechLocale,
   ): Promise<SpeechLocale> => {
     try {
-      const defaultServiceRaw =
-        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
-      const defaultServicePackage = normalizeRecognitionService(defaultServiceRaw);
-
-      const result = await ExpoSpeechRecognitionModule.getSupportedLocales(
-        getLocaleOptions(defaultServicePackage)
+      const pkg = normalizeRecognitionService(
+        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.(),
       );
-
+      const result = await ExpoSpeechRecognitionModule.getSupportedLocales(
+        getLocaleOptions(pkg),
+      );
       const locales = Array.isArray(result?.locales) ? result.locales : [];
 
-      if (locales.includes(locale)) {
-        return locale;
-      }
-
-      if (locales.includes('fr-FR')) {
-        return 'fr-FR';
-      }
-
+      if (locales.includes(locale)) return locale;
+      if (locales.includes('fr-FR')) return 'fr-FR';
       return locale;
-    } catch (e) {
+    } catch {
       return 'fr-FR';
     }
   };
@@ -324,9 +253,10 @@ export default function SettingsScreen() {
       setPermissionGranted(permission.granted);
 
       if (!permission.granted) {
+        say('Permission microphone refusée.');
         Alert.alert(
           'Permission refusée',
-          "L'accès au microphone est nécessaire pour tester Android speech recognizer."
+          "L'accès au microphone est nécessaire.",
         );
         return;
       }
@@ -335,29 +265,16 @@ export default function SettingsScreen() {
       setEffectiveLocale(localeToUse);
 
       if (localeToUse !== selectedLocale) {
-        Alert.alert(
-          'Variante indisponible',
-          `La variante ${selectedLocale} n'est pas disponible sur cet appareil. Utilisation de ${localeToUse}.`
-        );
+        say(`Variante ${selectedLocale} indisponible. Utilisation de ${localeToUse}.`);
+        Alert.alert('Variante indisponible', `Utilisation de ${localeToUse}.`);
       }
 
       resetSpeechTestState();
       setSpeechModalVisible(true);
-
-      Speech.stop();
-      Speech.speak(
-        'Vous utilisez actuellement Android speech recognizer. Veuillez tester avant de continuer.',
-        {
-          language: 'fr-FR',
-          pitch: 1,
-          rate: 0.95,
-        }
-      );
-    } catch (e) {
-      Alert.alert(
-        'Erreur',
-        "Impossible de demander l'autorisation microphone."
-      );
+      say('Test Android speech recognizer. Appuyez sur Tester pour commencer.');
+    } catch {
+      say('Impossible de démarrer le test.');
+      Alert.alert('Erreur', "Impossible de demander l'autorisation.");
     }
   };
 
@@ -368,9 +285,9 @@ export default function SettingsScreen() {
       updateAwaitingConfirmation(false);
       setSpeechError('');
 
-      const defaultServiceRaw =
-        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
-      const defaultServicePackage = normalizeRecognitionService(defaultServiceRaw);
+      const pkg = normalizeRecognitionService(
+        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.(),
+      );
 
       ExpoSpeechRecognitionModule.start({
         lang: effectiveLocale,
@@ -379,13 +296,13 @@ export default function SettingsScreen() {
         continuous: false,
         requiresOnDeviceRecognition: false,
         addsPunctuation: false,
-        androidRecognitionServicePackage: defaultServicePackage || undefined,
+        androidRecognitionServicePackage: pkg || undefined,
         androidIntentOptions: {
           EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 3000,
           EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 3000,
         },
       });
-    } catch (e) {
+    } catch {
       setSpeechError('Impossible de démarrer la reconnaissance');
     }
   };
@@ -393,11 +310,7 @@ export default function SettingsScreen() {
   const handleConfirmWord = () => {
     if (!pendingTranscript) return;
 
-    setValidatedWords((prev) => {
-      if (prev.length >= 3) return prev;
-      return [...prev, pendingTranscript].slice(0, 3);
-    });
-
+    setValidatedWords((prev) => [...prev, pendingTranscript].slice(0, 3));
     setPendingTranscript('');
     updateAwaitingConfirmation(false);
     updateRecognizedText('');
@@ -414,17 +327,62 @@ export default function SettingsScreen() {
   };
 
   const handleContinueAfterTest = () => {
-    if (validatedWords.length < 3) return;
-
     ExpoSpeechRecognitionModule.stop();
     ExpoSpeechRecognitionModule.abort();
     Speech.stop();
     setSpeechModalVisible(false);
+  };
 
-    Alert.alert(
-      'Test validé',
-      'Le test Android speech recognizer est terminé. Vous pouvez continuer.'
+  const openVoskTest = () => {
+    setVoskPartial('');
+    setVoskResult('');
+    setVoskTestError('');
+    setVoskTestModalVisible(true);
+    say('Test Vosk. Appuyez sur Écouter pour commencer.');
+  };
+
+  const closeVoskTest = () => {
+    vosk.stop();
+    Speech.stop();
+    setVoskTestModalVisible(false);
+  };
+
+  const startVoskTest = () => {
+    setVoskPartial('');
+    setVoskResult('');
+    setVoskTestError('');
+
+    vosk.start(
+      (partial) => setVoskPartial(partial),
+      (result) => {
+        setVoskResult(result);
+        setVoskPartial('');
+        say(`Résultat : ${result}`);
+      },
+      (err) => {
+        setVoskTestError(err);
+        say('Erreur lors de la reconnaissance.');
+      },
     );
+  };
+
+  const stopVoskTest = () => {
+    vosk.stop();
+    say('Écoute arrêtée.');
+  };
+
+  const handleSelectModel = async (value: SpeechModel) => {
+    setDropdownOpen(false);
+    setSelectedModel(value);
+    await AsyncStorage.setItem(MODEL_KEY, value);
+    setModelInfoOpen(false);
+
+    if (value === 'android') {
+      say('Modèle Android Speech Recognizer sélectionné.');
+    } else if (value === 'vosk') {
+      say('Modèle Vosk sélectionné.');
+      vosk.load();
+    }
   };
 
   const handleSelectVariant = async (locale: SpeechLocale) => {
@@ -433,43 +391,56 @@ export default function SettingsScreen() {
     await AsyncStorage.setItem(LOCALE_KEY, locale);
   };
 
-  const handleSelectModel = async (value: SpeechModel) => {
-    const model =
-      speechModels.find((m) => m.value === value) ?? speechModels[0];
+  const loadSpeechDebugInfo = async () => {
+    try {
+      setDebugLoading(true);
+      setDebugError('');
 
-    setDropdownOpen(false);
-
-    if (value === 'vosk' || value === 'whisper') {
-      Speech.stop();
-      Speech.speak(model.speakText, {
-        language: 'fr-FR',
-        pitch: 1,
-        rate: 0.95,
-      });
-      Alert.alert(
-        'Modèle indisponible',
-        `Le modèle ${model.label} est encore indisponible.`
+      const pkg = normalizeRecognitionService(
+        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.(),
       );
-      return;
-    }
+      setDefaultRecognitionService(pkg || 'inconnu');
 
-    setSelectedModel(value);
-    await AsyncStorage.setItem(MODEL_KEY, value);
-    await requestAndroidSpeechTest();
+      const servicesRaw =
+        ExpoSpeechRecognitionModule.getSpeechRecognitionServices?.() ?? [];
+
+      setRecognitionServices(
+        Array.isArray(servicesRaw)
+          ? servicesRaw
+              .map((s) => normalizeRecognitionService(s as RecognitionServiceLike))
+              .filter(Boolean)
+          : [],
+      );
+
+      const localesResult = await ExpoSpeechRecognitionModule.getSupportedLocales(
+        getLocaleOptions(pkg),
+      );
+
+      const locales = Array.isArray(localesResult?.locales)
+        ? localesResult.locales
+        : [];
+      const installed = Array.isArray(localesResult?.installedLocales)
+        ? localesResult.installedLocales
+        : [];
+
+      setSupportedFrenchLocales(
+        locales.filter((l: string) => l.toLowerCase().startsWith('fr')),
+      );
+      setInstalledFrenchLocales(
+        installed.filter((l: string) => l.toLowerCase().startsWith('fr')),
+      );
+    } catch (e: any) {
+      setDebugError(e?.message ?? 'Erreur');
+    } finally {
+      setDebugLoading(false);
+    }
   };
 
   return (
-    <View
-      style={[
-        commonStyles.screenFull,
-        commonStyles.settingsScreenBackground,
-      ]}
-    >
+    <View style={[commonStyles.screenFull, commonStyles.settingsScreenBackground]}>
       <Stack.Screen options={{ headerShown: false }} />
-      <SafeAreaView
-        edges={['top']}
-        style={commonStyles.settingsTopSafeArea}
-      />
+
+      <SafeAreaView edges={['top']} style={commonStyles.settingsTopSafeArea} />
 
       <View style={commonStyles.settingsContainer}>
         <Header rightIcon="back" />
@@ -560,9 +531,7 @@ export default function SettingsScreen() {
 
             {selectedModel === 'android' && (
               <View style={commonStyles.settingsCard}>
-                <Text style={commonStyles.settingsLabel}>
-                  Variante du français
-                </Text>
+                <Text style={commonStyles.settingsLabel}>Variante du français</Text>
 
                 <Pressable
                   onPress={() => setVariantDropdownOpen(!variantDropdownOpen)}
@@ -624,104 +593,237 @@ export default function SettingsScreen() {
 
             <View style={commonStyles.settingsCard}>
               <Pressable
-                onPress={async () => {
-                  const next = !debugOpen;
-                  setDebugOpen(next);
-                  if (next) {
-                    await loadSpeechDebugInfo();
-                  }
-                }}
+                onPress={() => setModelInfoOpen(!modelInfoOpen)}
                 style={commonStyles.settingsDropdownButton}
               >
                 <View style={commonStyles.settingsDropdownSelectedLeft}>
                   <Text style={commonStyles.settingsDropdownButtonText}>
-                    Informations techniques
+                    Paramètres du modèle
                   </Text>
                 </View>
 
                 <Ionicons
-                  name={debugOpen ? 'chevron-up' : 'chevron-down'}
+                  name={modelInfoOpen ? 'chevron-up' : 'chevron-down'}
                   size={20}
                   color="#3D2B1F"
                 />
               </Pressable>
 
-              {debugOpen && (
+              {modelInfoOpen && selectedModel === 'android' && (
                 <View style={commonStyles.settingsDropdownList}>
-                  <View style={commonStyles.settingsDropdownItem}>
-                    <Text style={commonStyles.settingsHelperText}>
-                      Service utilisé :{' '}
-                      <Text style={commonStyles.settingsHelperValue}>
-                        {defaultRecognitionService || 'inconnu'}
-                      </Text>
-                    </Text>
-                  </View>
-
-                  <View style={commonStyles.settingsDropdownItem}>
-                    <Text style={commonStyles.settingsHelperText}>
-                      Services détectés :{' '}
-                      <Text style={commonStyles.settingsHelperValue}>
-                        {recognitionServices.length > 0
-                          ? recognitionServices.join(', ')
-                          : 'aucun'}
-                      </Text>
-                    </Text>
-                  </View>
-
-                  <View style={commonStyles.settingsDropdownItem}>
-                    <Text style={commonStyles.settingsHelperText}>
-                      Langues FR supportées :{' '}
-                      <Text style={commonStyles.settingsHelperValue}>
-                        {supportedFrenchLocales.length > 0
-                          ? supportedFrenchLocales.join(', ')
-                          : 'aucune'}
-                      </Text>
-                    </Text>
-                  </View>
-
-                  <View style={commonStyles.settingsDropdownItem}>
-                    <Text style={commonStyles.settingsHelperText}>
-                      Langues FR installées :{' '}
-                      <Text style={commonStyles.settingsHelperValue}>
-                        {installedFrenchLocales.length > 0
-                          ? installedFrenchLocales.join(', ')
-                          : 'aucune'}
-                      </Text>
-                    </Text>
-                  </View>
-
-                  {debugLoading ? (
-                    <View style={commonStyles.settingsDropdownItem}>
-                      <Text style={commonStyles.settingsDropdownItemText}>
-                        Chargement...
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {debugError ? (
-                    <View style={commonStyles.settingsDropdownItem}>
-                      <Text
-                        style={[
-                          commonStyles.settingsDropdownItemText,
-                          commonStyles.settingsSpeechModalErrorText,
-                        ]}
-                      >
-                        {debugError}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  <Pressable
-                    onPress={loadSpeechDebugInfo}
-                    style={commonStyles.settingsDropdownButton}
-                  >
-                    <Text style={commonStyles.settingsDropdownButtonText}>
-                      Rafraîchir
-                    </Text>
-                  </Pressable>
+                  <InfoRow label="Moteur" value="Android Speech Recognizer" />
+                  <InfoRow label="Variante demandée" value={selectedLocale} />
+                  <InfoRow label="Variante effective" value={effectiveLocale} />
+                  <InfoRow
+                    label="Permission micro"
+                    value={
+                      permissionGranted === null
+                        ? 'Non vérifiée'
+                        : permissionGranted
+                          ? 'Accordée'
+                          : 'Refusée'
+                    }
+                  />
                 </View>
               )}
+
+              {modelInfoOpen && selectedModel === 'vosk' && (
+                <View style={commonStyles.settingsDropdownList}>
+                  <InfoRow label="Nom" value={vosk.info.name} />
+                  <InfoRow label="Version" value={vosk.info.version} />
+                  <InfoRow label="Taille" value={vosk.info.size} />
+                  <InfoRow
+                    label="Statut"
+                    value={getStatusLabel(vosk.status, vosk.error)}
+                  />
+                  {vosk.modelPath ? (
+                    <InfoRow label="Chemin" value={vosk.modelPath} />
+                  ) : null}
+
+                  {(vosk.status === 'idle' || vosk.status === 'error') && (
+                    <Pressable
+                      onPress={() => vosk.load()}
+                      style={commonStyles.settingsDropdownButton}
+                    >
+                      <Text style={commonStyles.settingsDropdownButtonText}>
+                        {vosk.status === 'error'
+                          ? 'Réessayer'
+                          : 'Charger le modèle'}
+                      </Text>
+                    </Pressable>
+                  )}
+
+                  {vosk.status === 'ready' && (
+                    <Pressable
+                      onPress={() => vosk.reset()}
+                      style={commonStyles.settingsDropdownButton}
+                    >
+                      <Text style={commonStyles.settingsDropdownButtonText}>
+                        Supprimer le modèle local
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
+
+              <Text style={commonStyles.settingsHelperText}>
+                Statut :{' '}
+                <Text style={commonStyles.settingsHelperValue}>
+                  {selectedModel === 'android'
+                    ? permissionGranted === null
+                      ? 'Non vérifié'
+                      : permissionGranted
+                        ? 'Prêt ✓'
+                        : 'Permission refusée'
+                    : getStatusLabel(vosk.status, vosk.error)}
+                </Text>
+              </Text>
             </View>
+
+            <View style={commonStyles.settingsCard}>
+              <Text style={commonStyles.settingsLabel}>
+                Test de reconnaissance vocale
+              </Text>
+
+              {selectedModel === 'android' && (
+                <>
+                  <Text style={commonStyles.settingsHelperText}>
+                    Variante sélectionnée :{' '}
+                    <Text style={commonStyles.settingsHelperValue}>
+                      {selectedLocale}
+                    </Text>
+                  </Text>
+
+                  <Pressable
+                    onPress={requestAndroidSpeechTest}
+                    style={commonStyles.settingsSpeechModalTestButton}
+                  >
+                    <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
+                      Lancer le test
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+
+              {selectedModel === 'vosk' && (
+                <>
+                  <Text style={commonStyles.settingsHelperText}>
+                    Écoute temps réel. Appuyez sur Écouter, parlez, puis Arrêter.
+                  </Text>
+
+                  <Pressable
+                    onPress={() => {
+                      if (vosk.status !== 'ready') {
+                        say('Modèle Vosk non chargé.');
+                        Alert.alert(
+                          'Modèle non chargé',
+                          "Veuillez d'abord charger le modèle Vosk.",
+                        );
+                        return;
+                      }
+                      openVoskTest();
+                    }}
+                    style={[
+                      commonStyles.settingsSpeechModalTestButton,
+                      vosk.status !== 'ready' &&
+                        commonStyles.settingsSpeechModalTestButtonDisabled,
+                    ]}
+                  >
+                    <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
+                      {vosk.status === 'loading' ? 'Chargement…' : 'Tester Vosk'}
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+
+            {selectedModel === 'android' && (
+              <View style={commonStyles.settingsCard}>
+                <Pressable
+                  onPress={async () => {
+                    const next = !debugOpen;
+                    setDebugOpen(next);
+                    if (next) await loadSpeechDebugInfo();
+                  }}
+                  style={commonStyles.settingsDropdownButton}
+                >
+                  <View style={commonStyles.settingsDropdownSelectedLeft}>
+                    <Text style={commonStyles.settingsDropdownButtonText}>
+                      Informations techniques
+                    </Text>
+                  </View>
+
+                  <Ionicons
+                    name={debugOpen ? 'chevron-up' : 'chevron-down'}
+                    size={20}
+                    color="#3D2B1F"
+                  />
+                </Pressable>
+
+                {debugOpen && (
+                  <View style={commonStyles.settingsDropdownList}>
+                    <InfoRow
+                      label="Service utilisé"
+                      value={defaultRecognitionService || 'inconnu'}
+                    />
+                    <InfoRow
+                      label="Services détectés"
+                      value={
+                        recognitionServices.length > 0
+                          ? recognitionServices.join(', ')
+                          : 'aucun'
+                      }
+                    />
+                    <InfoRow
+                      label="Langues FR supportées"
+                      value={
+                        supportedFrenchLocales.length > 0
+                          ? supportedFrenchLocales.join(', ')
+                          : 'aucune'
+                      }
+                    />
+                    <InfoRow
+                      label="Langues FR installées"
+                      value={
+                        installedFrenchLocales.length > 0
+                          ? installedFrenchLocales.join(', ')
+                          : 'aucune'
+                      }
+                    />
+
+                    {debugLoading && (
+                      <View style={commonStyles.settingsDropdownItem}>
+                        <Text style={commonStyles.settingsDropdownItemText}>
+                          Chargement...
+                        </Text>
+                      </View>
+                    )}
+
+                    {debugError ? (
+                      <View style={commonStyles.settingsDropdownItem}>
+                        <Text
+                          style={[
+                            commonStyles.settingsDropdownItemText,
+                            commonStyles.settingsSpeechModalErrorText,
+                          ]}
+                        >
+                          {debugError}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <Pressable
+                      onPress={loadSpeechDebugInfo}
+                      style={commonStyles.settingsDropdownButton}
+                    >
+                      <Text style={commonStyles.settingsDropdownButtonText}>
+                        Rafraîchir
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         </ScrollView>
       </View>
@@ -739,8 +841,7 @@ export default function SettingsScreen() {
             </Text>
 
             <Text style={commonStyles.settingsSpeechModalText}>
-              Vous utilisez actuellement Android speech recognizer. Veuillez
-              tester avant de continuer.
+              Parlez librement pour tester la reconnaissance vocale.
             </Text>
 
             <Text style={commonStyles.settingsSpeechModalLine}>
@@ -772,9 +873,9 @@ export default function SettingsScreen() {
             </Text>
 
             <Text style={commonStyles.settingsSpeechModalLine}>
-              Dernier mot reconnu :{' '}
+              Dernier texte :{' '}
               <Text style={commonStyles.settingsSpeechModalLineValue}>
-                {recognizedText || 'Aucun pour le moment'}
+                {recognizedText || 'Aucun'}
               </Text>
             </Text>
 
@@ -787,9 +888,9 @@ export default function SettingsScreen() {
             {awaitingConfirmation ? (
               <View style={commonStyles.settingsSpeechModalConfirmBlock}>
                 <Text style={commonStyles.settingsSpeechModalRecognizedLine}>
-                  Mot reconnu :{' '}
+                  Reconnu :{' '}
                   <Text style={commonStyles.settingsSpeechModalLineValue}>
-                    {pendingTranscript || 'Aucun'}
+                    {pendingTranscript}
                   </Text>
                 </Text>
 
@@ -802,9 +903,7 @@ export default function SettingsScreen() {
                     onPress={handleConfirmWord}
                     style={commonStyles.settingsSpeechModalYesButton}
                   >
-                    <Text
-                      style={commonStyles.settingsSpeechModalPrimaryButtonText}
-                    >
+                    <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
                       Oui
                     </Text>
                   </Pressable>
@@ -813,9 +912,7 @@ export default function SettingsScreen() {
                     onPress={handleRejectWord}
                     style={commonStyles.settingsSpeechModalNoButton}
                   >
-                    <Text
-                      style={commonStyles.settingsSpeechModalPrimaryButtonText}
-                    >
+                    <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
                       Non
                     </Text>
                   </Pressable>
@@ -824,49 +921,103 @@ export default function SettingsScreen() {
             ) : (
               <Pressable
                 onPress={startSpeechTest}
-                disabled={isListening || validatedWords.length >= 3}
+                disabled={isListening}
                 style={[
                   commonStyles.settingsSpeechModalTestButton,
-                  (isListening || validatedWords.length >= 3) &&
+                  isListening &&
                     commonStyles.settingsSpeechModalTestButtonDisabled,
                 ]}
               >
-                <Text
-                  style={commonStyles.settingsSpeechModalPrimaryButtonText}
-                >
+                <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
                   {isListening ? 'Écoute en cours...' : 'Tester'}
                 </Text>
               </Pressable>
             )}
 
             <Pressable
-              disabled={validatedWords.length < 3}
               onPress={handleContinueAfterTest}
-              style={[
-                commonStyles.settingsSpeechModalContinueButton,
-                validatedWords.length < 3 &&
-                  commonStyles.settingsSpeechModalContinueButtonDisabled,
-              ]}
+              style={commonStyles.settingsSpeechModalContinueButton}
             >
               <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
-                Continuer
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={closeSpeechModal}
-              style={commonStyles.settingsSpeechModalQuitButton}
-            >
-              <Text style={commonStyles.settingsSpeechModalQuitButtonText}>
-                Quitter
+                Fermer
               </Text>
             </Pressable>
 
             {validatedWords.length >= 3 && (
               <Text style={commonStyles.settingsSpeechModalSuccessText}>
-                Test validé. Vous pouvez continuer.
+                3 mots validés avec succès ✓
               </Text>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={voskTestModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeVoskTest}
+      >
+        <View style={commonStyles.settingsSpeechModalOverlay}>
+          <View style={commonStyles.settingsSpeechModalCard}>
+            <Text style={commonStyles.settingsSpeechModalTitle}>Test Vosk</Text>
+
+            <Text style={commonStyles.settingsSpeechModalText}>
+              Appuyez sur Écouter, parlez en français, puis Arrêter.
+            </Text>
+
+            {voskPartial !== '' && (
+              <Text style={commonStyles.settingsSpeechModalLine}>
+                En cours :{' '}
+                <Text style={commonStyles.settingsSpeechModalLineValue}>
+                  {voskPartial}
+                </Text>
+              </Text>
+            )}
+
+            {voskResult !== '' && (
+              <Text style={commonStyles.settingsSpeechModalLine}>
+                Résultat :{' '}
+                <Text style={commonStyles.settingsSpeechModalLineValue}>
+                  {voskResult}
+                </Text>
+              </Text>
+            )}
+
+            {voskTestError !== '' && (
+              <Text style={commonStyles.settingsSpeechModalErrorText}>
+                {voskTestError}
+              </Text>
+            )}
+
+            {!vosk.isListening ? (
+              <Pressable
+                onPress={startVoskTest}
+                style={commonStyles.settingsSpeechModalTestButton}
+              >
+                <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
+                  {voskResult ? 'Réessayer' : 'Écouter'}
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={stopVoskTest}
+                style={commonStyles.settingsSpeechModalTestButton}
+              >
+                <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
+                  Arrêter
+                </Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={closeVoskTest}
+              style={commonStyles.settingsSpeechModalContinueButton}
+            >
+              <Text style={commonStyles.settingsSpeechModalPrimaryButtonText}>
+                Fermer
+              </Text>
+            </Pressable>
           </View>
         </View>
       </Modal>

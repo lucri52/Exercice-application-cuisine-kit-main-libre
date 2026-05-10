@@ -2,9 +2,15 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "ignoreDeprecations": "6.0",
+    "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./*"
+      "@/*": ["./*"],
+      "whisper.rn/realtime-transcription": [
+        "./node_modules/whisper.rn/src/realtime-transcription/index"
+      ],
+      "whisper.rn/realtime-transcription/adapters": [
+        "./node_modules/whisper.rn/src/realtime-transcription/adapters/AudioPcmStreamAdapter"
       ]
     }
   },

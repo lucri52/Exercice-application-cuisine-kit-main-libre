@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "scheme": "letemcook",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true
     },
@@ -29,7 +29,16 @@
         {
           "microphonePermission": "Autoriser Let Em Cook à utiliser le microphone.",
           "speechRecognitionPermission": "Autoriser Let Em Cook à utiliser la reconnaissance vocale.",
-          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      "expo-asset",
+      [
+        "react-native-vosk",
+        {
+          "models": []
         }
       ]
     ],
