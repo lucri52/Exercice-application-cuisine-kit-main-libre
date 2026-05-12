@@ -1,6 +1,9 @@
 import Header from '@/components/Header';
 import { useVoskModel } from '@/hooks/useVoskModel';
 import { commonStyles } from '@/styles/common';
+import { LOCALE_KEY, MODEL_KEY, VOICE_COMMANDS_KEY } from '@/constants/storage';
+import { SpeechLocale, SpeechModel } from '@/types/speech';
+import { normalizeText } from '@/utils/text';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ExpoSpeechRecognitionModule,
@@ -21,12 +24,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-const MODEL_KEY = 'speech_model';
-const LOCALE_KEY = 'speech_locale';
-const VOICE_COMMANDS_KEY = 'voice_commands';
-
-type SpeechModel = 'android' | 'vosk';
-type SpeechLocale = 'fr-BE' | 'fr-FR' | 'fr-CA' | 'fr-CH';
 type CommandScreen = 'home' | 'recipe' | 'recipe-steps';
 
 type RecognitionServiceLike =
@@ -83,15 +80,6 @@ const commandConfigs: VoiceCommandConfig[] = [
   { id: 'steps_utensils', label: 'Ouvrir ustensiles', screen: 'recipe-steps' },
   { id: 'steps_help', label: 'Ouvrir aide', screen: 'recipe-steps' },
 ];
-
-const normalizeText = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 const InfoRow = ({ label, value }: { label: string; value: string }) => (
   <View style={commonStyles.settingsDropdownItem}>

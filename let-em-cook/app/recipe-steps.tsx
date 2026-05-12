@@ -1,7 +1,15 @@
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
+import RecipeNotFound from '@/components/RecipeNotFound';
+import StepCard from '@/components/StepCard';
+import StepModal from '@/components/StepModal';
+import VoiceStatus from '@/components/VoiceStatus';
+import { LOCALE_KEY, STEP_KEY_PREFIX } from '@/constants/storage';
+import { useCommandDebounce } from '@/hooks/useCommandDebounce';
+import { useVoiceNavigation } from '@/hooks/useVoiceNavigation';
 import { commonStyles } from '@/styles/common';
-import { Ionicons } from '@expo/vector-icons';
+import { SpeechLocale } from '@/types/speech';
+import { escapeRegExp, normalizeText } from '@/utils/text';
 import {
   addSpeechRecognitionListener,
   ExpoSpeechRecognitionModule,
@@ -22,8 +30,6 @@ import {
   AppState,
   Dimensions,
   FlatList,
-  Image,
-  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -32,8 +38,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-const STEP_KEY_PREFIX = 'recipe_step_';
-const LOCALE_KEY = 'speech_locale';
 const { width } = Dimensions.get('window');
 
 const CARD_WIDTH = width - 64;
@@ -41,7 +45,6 @@ const CARD_SPACING = 16;
 const SIDE_PADDING = (width - CARD_WIDTH) / 2;
 const ITEM_FULL_SIZE = CARD_WIDTH + CARD_SPACING;
 const FINISH_REDIRECT_DELAY = 7000;
-const COMMAND_COOLDOWN_MS = 900;
 
 type ModalType = 'ingredients' | 'utensils' | 'help' | null;
 
@@ -50,7 +53,6 @@ type RecipeCard = {
   text: string;
 };
 
-type SpeechLocale = 'fr-BE' | 'fr-FR' | 'fr-CA' | 'fr-CH';
 
 export default function RecipeStepsScreen() {
   const { id, startAtIntro } = useLocalSearchParams<{
@@ -63,16 +65,20 @@ export default function RecipeStepsScreen() {
   const appStateRef = useRef(AppState.currentState);
   const shouldResumeOnFocusRef = useRef(false);
 
-  const screenFocusedRef = useRef(false);
-  const recognitionActiveRef = useRef(false);
-  const restartingRef = useRef(false);
-  const permissionGrantedRef = useRef(false);
-  const navigatingRef = useRef(false);
+  const {
+    isListening,
+    setIsListening,
+    recognitionActiveRef,
+    restartingRef,
+    screenFocusedRef,
+    navigatingRef,
+    stopRecognitionNow,
+    ensurePermission,
+  } = useVoiceNavigation();
+
+  const shouldIgnoreCommand = useCommandDebounce(400);
 
   const currentCardIndexRef = useRef(0);
-  const lastHandledSignatureRef = useRef('');
-  const lastHandledAtRef = useRef(0);
-
   const executeVoiceCommandRef = useRef<(text: string) => void>(() => {});
   const restartVoiceNavigationRef = useRef<() => void>(() => {});
 
@@ -80,7 +86,6 @@ export default function RecipeStepsScreen() {
   const [modalType, setModalType] = useState<ModalType>(null);
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [lastAction, setLastAction] = useState('');
-  const [isListening, setIsListening] = useState(false);
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
 
   const modalTypeRef = useRef<ModalType>(null);
@@ -111,17 +116,6 @@ export default function RecipeStepsScreen() {
     ];
   }, [dish]);
 
-  const normalizeText = (text: string) =>
-    text
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^\w\s-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-  const escapeRegExp = (value: string) =>
-    value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   const matchesExactCommand = (text: string, commands: string[]) =>
     commands.some((command) => normalizeText(text) === normalizeText(command));
@@ -147,40 +141,11 @@ export default function RecipeStepsScreen() {
     [cards.length]
   );
 
-  const shouldIgnoreCommand = useCallback((signature: string) => {
-    const now = Date.now();
-
-    if (
-      signature === lastHandledSignatureRef.current &&
-      now - lastHandledAtRef.current < COMMAND_COOLDOWN_MS
-    ) {
-      return true;
-    }
-
-    lastHandledSignatureRef.current = signature;
-    lastHandledAtRef.current = now;
-    return false;
-  }, []);
-
   const clearRedirectTimeout = useCallback(() => {
     if (redirectTimeoutRef.current) {
       clearTimeout(redirectTimeoutRef.current);
       redirectTimeoutRef.current = null;
     }
-  }, []);
-
-  const stopRecognitionNow = useCallback(() => {
-    recognitionActiveRef.current = false;
-    restartingRef.current = false;
-    setIsListening(false);
-
-    try {
-      ExpoSpeechRecognitionModule.stop();
-    } catch {}
-
-    try {
-      ExpoSpeechRecognitionModule.abort();
-    } catch {}
   }, []);
 
   const stopEverything = useCallback(() => {
@@ -311,16 +276,6 @@ export default function RecipeStepsScreen() {
       }, FINISH_REDIRECT_DELAY);
     }
   }, [cards, clearRedirectTimeout, speakText]);
-
-  const ensurePermission = useCallback(async () => {
-    if (permissionGrantedRef.current) return true;
-
-    const permission =
-      await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-
-    permissionGrantedRef.current = permission.granted;
-    return permission.granted;
-  }, []);
 
   const startVoiceNavigation = useCallback(async () => {
     try {
@@ -1040,26 +995,7 @@ export default function RecipeStepsScreen() {
   const totalCards = cards.length;
 
   if (!dish) {
-    return (
-      <View
-        style={[
-          commonStyles.screenFull,
-          commonStyles.recipeScreenBackground,
-        ]}
-      >
-        <Stack.Screen options={{ headerShown: false }} />
-        <SafeAreaView
-          edges={['top']}
-          style={commonStyles.recipeTopSafeArea}
-        />
-        <View style={commonStyles.recipeContainer}>
-          <Header rightIcon="back-settings" />
-          <View style={commonStyles.recipeNotFoundContainer}>
-            <Text style={commonStyles.recipeTitle}>Recette introuvable</Text>
-          </View>
-        </View>
-      </View>
-    );
+    return <RecipeNotFound />;
   }
 
   const modalTitle =
@@ -1126,64 +1062,16 @@ export default function RecipeStepsScreen() {
                 });
               }, 100);
             }}
-            renderItem={({ item, index }) => {
-              const isIntro = item.type === 'intro';
-              const isFinish = item.type === 'finish';
-
-              return (
-                <View
-                  style={{
-                    width: CARD_WIDTH,
-                    marginRight: CARD_SPACING,
-                    backgroundColor: '#F6EEE3',
-                    borderRadius: 18,
-                    padding: 24,
-                    justifyContent: 'center',
-                    minHeight: 360,
-                  }}
-                >
-                  {isIntro && (
-                    <Image
-                      source={dish.image}
-                      style={{
-                        width: '100%',
-                        height: 180,
-                        borderRadius: 12,
-                        marginBottom: 20,
-                      }}
-                      resizeMode="cover"
-                    />
-                  )}
-
-                  <Text
-                    style={{
-                      fontSize: 24,
-                      fontWeight: '700',
-                      color: '#3D2B1F',
-                      textAlign: 'center',
-                      marginBottom: 16,
-                    }}
-                  >
-                    {isIntro
-                      ? 'Navigation vocale'
-                      : isFinish
-                      ? 'Recette terminée'
-                      : `Étape ${index}`}
-                  </Text>
-
-                  <Text
-                    style={{
-                      fontSize: 18,
-                      color: '#4A382C',
-                      lineHeight: 28,
-                      textAlign: 'center',
-                    }}
-                  >
-                    {item.text}
-                  </Text>
-                </View>
-              );
-            }}
+            renderItem={({ item, index }) => (
+              <StepCard
+                type={item.type}
+                text={item.text}
+                stepNumber={index}
+                dishImage={dish.image}
+                cardWidth={CARD_WIDTH}
+                cardSpacing={CARD_SPACING}
+              />
+            )}
           />
 
           <View
@@ -1292,209 +1180,22 @@ export default function RecipeStepsScreen() {
             {currentCardIndex + 1} / {totalCards}
           </Text>
 
-          <View style={{ marginTop: 8, alignItems: 'center' }}>
-            <Text style={{ color: '#F6EEE3', fontSize: 13 }}>
-              Variante vocale : {selectedLocale}
-            </Text>
-          </View>
-
-          <View style={{ marginTop: 6, alignItems: 'center' }}>
-            <Text style={{ color: '#F6EEE3', fontSize: 13 }}>
-              Statut micro : {isListening ? 'écoute active' : 'relance...'}
-            </Text>
-          </View>
-
-          {recognizedCommand ? (
-            <View
-              style={{
-                marginTop: 12,
-                alignItems: 'center',
-                paddingHorizontal: 24,
-              }}
-            >
-              <Text
-                style={{
-                  color: '#F6EEE3',
-                  fontSize: 14,
-                  textAlign: 'center',
-                }}
-              >
-                Entendu : {recognizedCommand}
-              </Text>
-              <Text
-                style={{
-                  color: '#F6EEE3',
-                  fontSize: 13,
-                  textAlign: 'center',
-                  marginTop: 4,
-                }}
-              >
-                Action : {lastAction || 'Aucune'}
-              </Text>
-            </View>
-          ) : null}
+          <VoiceStatus
+            locale={selectedLocale}
+            isListening={isListening}
+            recognized={recognizedCommand}
+            action={lastAction}
+          />
         </View>
 
-        <Modal
+        <StepModal
           visible={modalType !== null}
-          transparent
-          animationType="fade"
-          onRequestClose={closeModalAndResumeStep}
-        >
-          <View
-            style={{
-              flex: 1,
-              justifyContent: 'center',
-              paddingHorizontal: 24,
-            }}
-          >
-            <Pressable
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: 0,
-                bottom: 0,
-                left: 0,
-                backgroundColor: 'rgba(0,0,0,0.35)',
-              }}
-              onPress={closeModalAndResumeStep}
-            />
-
-            <View style={{ justifyContent: 'center' }}>
-              <Pressable
-                style={{
-                  backgroundColor: '#FFF8F0',
-                  borderRadius: 18,
-                  padding: 20,
-                }}
-                onPress={() => {}}
-              >
-                <Text
-                  style={{
-                    fontSize: 22,
-                    fontWeight: '700',
-                    color: '#3D2B1F',
-                    marginBottom: 16,
-                  }}
-                >
-                  {modalTitle}
-                </Text>
-
-                {modalType === 'help' ? (
-                  <>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • étape suivante
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • étape précédente
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • terminer
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • ingrédients
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • ustensiles
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • répéter
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • fermer les ingrédients
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • fermer les ustensiles
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • fermer l’aide
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • fermer la fenêtre
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • retour à la recette
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • ouvre les paramètres
-                    </Text>
-                    <Text style={{ fontSize: 16, color: '#4A382C', marginBottom: 8, lineHeight: 24 }}>
-                      • menu principal
-                    </Text>
-                  </>
-                ) : (
-                  modalList.map((item, index) => (
-                    <Text
-                      key={index}
-                      style={{
-                        fontSize: 16,
-                        color: '#4A382C',
-                        marginBottom: 8,
-                        lineHeight: 24,
-                      }}
-                    >
-                      • {item}
-                    </Text>
-                  ))
-                )}
-
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    justifyContent: 'space-between',
-                    marginTop: 20,
-                  }}
-                >
-                  <Pressable
-                    onPress={closeModalAndResumeStep}
-                    style={{
-                      paddingVertical: 12,
-                      paddingHorizontal: 16,
-                      borderRadius: 12,
-                      backgroundColor: '#E6DED2',
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: '#3D2B1F',
-                        fontWeight: '600',
-                      }}
-                    >
-                      Fermer
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={speakModalContent}
-                    style={{
-                      backgroundColor: '#9BE27A',
-                      paddingVertical: 12,
-                      paddingHorizontal: 16,
-                      borderRadius: 12,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <Ionicons
-                      name="play"
-                      size={18}
-                      color="#FFFFFF"
-                    />
-                    <Text
-                      style={{
-                        color: '#FFFFFF',
-                        fontWeight: '700',
-                      }}
-                    >
-                      Play
-                    </Text>
-                  </Pressable>
-                </View>
-              </Pressable>
-            </View>
-          </View>
-        </Modal>
+          title={modalTitle}
+          list={modalList}
+          isHelp={modalType === 'help'}
+          onClose={closeModalAndResumeStep}
+          onPlay={speakModalContent}
+        />
       </View>
     </View>
   );

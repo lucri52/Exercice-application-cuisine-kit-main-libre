@@ -1,6 +1,13 @@
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
+import HelpModal from '@/components/HelpModal';
+import RecipeNotFound from '@/components/RecipeNotFound';
 import { commonStyles } from '@/styles/common';
+import { LOCALE_KEY, STEP_KEY_PREFIX } from '@/constants/storage';
+import { useCommandDebounce } from '@/hooks/useCommandDebounce';
+import { useVoiceNavigation } from '@/hooks/useVoiceNavigation';
+import { SpeechLocale } from '@/types/speech';
+import { normalizeText } from '@/utils/text';
 import { Ionicons } from '@expo/vector-icons';
 import {
   addSpeechRecognitionListener,
@@ -14,7 +21,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
-  Modal,
   Pressable,
   ScrollView,
   Text,
@@ -22,12 +28,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-const STEP_KEY_PREFIX = 'recipe_step_';
-const LOCALE_KEY = 'speech_locale';
 const SCROLL_AMOUNT = 260;
-const COMMAND_COOLDOWN_MS = 900;
-
-type SpeechLocale = 'fr-BE' | 'fr-FR' | 'fr-CA' | 'fr-CH';
 
 export default function RecipeScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -36,61 +37,29 @@ export default function RecipeScreen() {
   const [helpVisible, setHelpVisible] = useState(false);
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [lastAction, setLastAction] = useState('');
-  const [isListening, setIsListening] = useState(false);
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
+
+  const {
+    isListening,
+    setIsListening,
+    recognitionActiveRef,
+    restartingRef,
+    screenFocusedRef,
+    navigatingRef,
+    stopRecognitionNow,
+    ensurePermission,
+  } = useVoiceNavigation();
+
+  const isDuplicateCommand = useCommandDebounce();
 
   const scrollViewRef = useRef<ScrollView>(null);
   const currentScrollYRef = useRef(0);
-
-  const screenFocusedRef = useRef(false);
-  const recognitionActiveRef = useRef(false);
-  const restartingRef = useRef(false);
-  const permissionGrantedRef = useRef(false);
-  const navigatingRef = useRef(false);
   const voiceSessionRef = useRef(0);
-
-  const lastCommandRef = useRef('');
-  const lastCommandAtRef = useRef(0);
 
   const executeVoiceCommandRef = useRef<(text: string) => void>(() => {});
   const restartVoiceNavigationRef = useRef<() => void>(() => {});
 
   const dish = dishes.find((item) => item.id === id);
-
-  const normalizeText = (text: string) =>
-    text
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^\w\s-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-  const isDuplicateCommand = (command: string) => {
-    const now = Date.now();
-    const sameCommand = lastCommandRef.current === command;
-    const tooSoon = now - lastCommandAtRef.current < COMMAND_COOLDOWN_MS;
-
-    if (sameCommand && tooSoon) return true;
-
-    lastCommandRef.current = command;
-    lastCommandAtRef.current = now;
-    return false;
-  };
-
-  const stopRecognitionNow = useCallback(() => {
-    recognitionActiveRef.current = false;
-    restartingRef.current = false;
-    setIsListening(false);
-
-    try {
-      ExpoSpeechRecognitionModule.stop();
-    } catch {}
-
-    try {
-      ExpoSpeechRecognitionModule.abort();
-    } catch {}
-  }, []);
 
   const stopEverything = useCallback(() => {
     Speech.stop();
@@ -264,16 +233,6 @@ export default function RecipeScreen() {
   useEffect(() => {
     executeVoiceCommandRef.current = executeVoiceCommand;
   }, [executeVoiceCommand]);
-
-  const ensurePermission = async () => {
-    if (permissionGrantedRef.current) return true;
-
-    const permission =
-      await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-
-    permissionGrantedRef.current = permission.granted;
-    return permission.granted;
-  };
 
   const startVoiceNavigation = useCallback(
     async (sessionId?: number) => {
@@ -475,28 +434,7 @@ export default function RecipeScreen() {
   );
 
   if (!dish || !id) {
-    return (
-      <View
-        style={[
-          commonStyles.screenFull,
-          commonStyles.recipeScreenBackground,
-        ]}
-      >
-        <Stack.Screen options={{ headerShown: false }} />
-        <SafeAreaView
-          edges={['top']}
-          style={commonStyles.recipeTopSafeArea}
-        />
-        <View style={commonStyles.recipeContainer}>
-          <Header rightIcon="back-settings" />
-          <View style={commonStyles.recipeNotFoundContainer}>
-            <Text style={commonStyles.recipeTitle}>
-              Recette introuvable
-            </Text>
-          </View>
-        </View>
-      </View>
-    );
+    return <RecipeNotFound />;
   }
 
   const totalSteps = dish.steps?.length ?? 0;
@@ -639,45 +577,11 @@ export default function RecipeScreen() {
         </ScrollView>
       </View>
 
-      <Modal
+      <HelpModal
         visible={helpVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setHelpVisible(false)}
-      >
-        <View style={commonStyles.recipeHelpModalOverlay}>
-          <View style={commonStyles.recipeHelpModalCard}>
-            <Text style={commonStyles.recipeHelpModalTitle}>
-              Commandes disponibles
-            </Text>
-
-            <Text style={commonStyles.recipeHelpModalCommand}>
-              • vers le bas
-            </Text>
-            <Text style={commonStyles.recipeHelpModalCommand}>
-              • vers le haut
-            </Text>
-            <Text style={commonStyles.recipeHelpModalCommand}>
-              • commencer les étapes
-            </Text>
-            <Text style={commonStyles.recipeHelpModalCommand}>
-              • ouvre les paramètres
-            </Text>
-            <Text style={commonStyles.recipeHelpModalLastCommand}>
-              • menu principal
-            </Text>
-
-            <Pressable
-              onPress={() => setHelpVisible(false)}
-              style={commonStyles.recipeHelpModalCloseButton}
-            >
-              <Text style={commonStyles.recipeHelpModalCloseText}>
-                Fermer
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+        onClose={() => setHelpVisible(false)}
+        commands={['vers le bas', 'vers le haut', 'commencer les étapes', 'ouvre les paramètres', 'menu principal']}
+      />
     </View>
   );
 }

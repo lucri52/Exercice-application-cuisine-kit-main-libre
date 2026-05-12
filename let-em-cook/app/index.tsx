@@ -1,6 +1,12 @@
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
+import HelpModal from '@/components/HelpModal';
 import { commonStyles } from '@/styles/common';
+import { LOCALE_KEY } from '@/constants/storage';
+import { useCommandDebounce } from '@/hooks/useCommandDebounce';
+import { useVoiceNavigation } from '@/hooks/useVoiceNavigation';
+import { SpeechLocale } from '@/types/speech';
+import { normalizeText } from '@/utils/text';
 import {
   ExpoSpeechRecognitionModule,
   addSpeechRecognitionListener,
@@ -15,7 +21,6 @@ import {
   Dimensions,
   FlatList,
   Image,
-  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -30,31 +35,32 @@ const CARD_WIDTH = 240;
 const SPACING = 16;
 const SIDE_PADDING = (width - CARD_WIDTH) / 2;
 const ITEM_FULL_SIZE = CARD_WIDTH + SPACING;
-const LOCALE_KEY = 'speech_locale';
-
-type SpeechLocale = 'fr-BE' | 'fr-FR' | 'fr-CA' | 'fr-CH';
 
 export default function HomeScreen() {
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isListening, setIsListening] = useState(false);
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
   const [lastAction, setLastAction] = useState('');
   const [helpVisible, setHelpVisible] = useState(false);
+
+  const {
+    isListening,
+    setIsListening,
+    recognitionActiveRef,
+    restartingRef,
+    screenFocusedRef,
+    navigatingRef,
+    stopRecognitionNow,
+    ensurePermission,
+  } = useVoiceNavigation();
+
+  const isDuplicateCommand = useCommandDebounce();
 
   const flatListRef = useRef<FlatList>(null);
   const hasMountedRef = useRef(false);
 
   const currentIndexRef = useRef(0);
   const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
-  const screenFocusedRef = useRef(false);
-  const recognitionActiveRef = useRef(false);
-  const restartingRef = useRef(false);
-  const permissionGrantedRef = useRef(false);
-  const navigatingRef = useRef(false);
-
-  const lastCommandRef = useRef('');
-  const lastCommandAtRef = useRef(0);
 
   const executeVoiceCommandRef = useRef<(text: string) => void>(() => {});
   const restartVoiceNavigationRef = useRef<() => void>(() => {});
@@ -73,43 +79,10 @@ export default function HomeScreen() {
   const getCurrentDish = () => dishes[currentIndexRef.current];
   const displayedDish = getCurrentDish();
 
-  const normalizeText = (text: string) =>
-    text
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^\w\s-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
 
   const includesAny = (text: string, values: string[]) =>
     values.some((value) => text.includes(value));
 
-  const isDuplicateCommand = (command: string) => {
-    const now = Date.now();
-    const sameCommand = lastCommandRef.current === command;
-    const tooSoon = now - lastCommandAtRef.current < 900;
-
-    if (sameCommand && tooSoon) return true;
-
-    lastCommandRef.current = command;
-    lastCommandAtRef.current = now;
-    return false;
-  };
-
-  const stopRecognitionNow = useCallback(() => {
-    recognitionActiveRef.current = false;
-    restartingRef.current = false;
-    setIsListening(false);
-
-    try {
-      ExpoSpeechRecognitionModule.stop();
-    } catch {}
-
-    try {
-      ExpoSpeechRecognitionModule.abort();
-    } catch {}
-  }, []);
 
   const scrollToRecipe = (index: number) => {
     const safeIndex = Math.max(0, Math.min(index, dishes.length - 1));
@@ -272,16 +245,6 @@ export default function HomeScreen() {
   useEffect(() => {
     executeVoiceCommandRef.current = executeVoiceCommand;
   }, [executeVoiceCommand]);
-
-  const ensurePermission = async () => {
-    if (permissionGrantedRef.current) return true;
-
-    const permission =
-      await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-
-    permissionGrantedRef.current = permission.granted;
-    return permission.granted;
-  };
 
   const startVoiceNavigation = useCallback(async () => {
     try {
@@ -593,42 +556,11 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      <Modal
+      <HelpModal
         visible={helpVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setHelpVisible(false)}
-      >
-        <View style={commonStyles.homeHelpModalOverlay}>
-          <View style={commonStyles.homeHelpModalCard}>
-            <Text style={commonStyles.homeHelpModalTitle}>
-              Commandes disponibles
-            </Text>
-
-            <Text style={commonStyles.homeHelpModalCommand}>
-              • recette suivante
-            </Text>
-            <Text style={commonStyles.homeHelpModalCommand}>
-              • recette précédente
-            </Text>
-            <Text style={commonStyles.homeHelpModalCommand}>
-              • ouvre cette recette
-            </Text>
-            <Text style={commonStyles.homeHelpModalLastCommand}>
-              • paramètres
-            </Text>
-
-            <Pressable
-              onPress={() => setHelpVisible(false)}
-              style={commonStyles.homeHelpModalCloseButton}
-            >
-              <Text style={commonStyles.homeHelpModalCloseText}>
-                Fermer
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+        onClose={() => setHelpVisible(false)}
+        commands={['recette suivante', 'recette précédente', 'ouvre cette recette', 'paramètres']}
+      />
     </View>
   );
 }
