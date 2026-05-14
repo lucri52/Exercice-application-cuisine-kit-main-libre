@@ -4,16 +4,14 @@ import RecipeNotFound from '@/components/RecipeNotFound';
 import StepCard from '@/components/StepCard';
 import StepModal from '@/components/StepModal';
 import VoiceStatus from '@/components/VoiceStatus';
-import { LOCALE_KEY, STEP_KEY_PREFIX } from '@/constants/storage';
+import voiceCommands from '@/assets/data/commands.json';
+import { LOCALE_KEY, MODEL_KEY, STEP_KEY_PREFIX, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
-import { useVoiceNavigation } from '@/hooks/useVoiceNavigation';
+import { useVoiceSession } from '@/hooks/useVoiceSession';
+import { useVoskModel } from '@/hooks/useVoskModel';
 import { commonStyles } from '@/styles/common';
-import { SpeechLocale } from '@/types/speech';
+import { SpeechLocale, SpeechModel } from '@/types/speech';
 import { escapeRegExp, normalizeText } from '@/utils/text';
-import {
-  addSpeechRecognitionListener,
-  ExpoSpeechRecognitionModule,
-} from '@jamsch/expo-speech-recognition';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -26,7 +24,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  Alert,
   AppState,
   Dimensions,
   FlatList,
@@ -47,6 +44,7 @@ const ITEM_FULL_SIZE = CARD_WIDTH + CARD_SPACING;
 const FINISH_REDIRECT_DELAY = 7000;
 
 type ModalType = 'ingredients' | 'utensils' | 'help' | null;
+type StoredVoiceCommands = Record<string, string[]>;
 
 type RecipeCard = {
   type: 'intro' | 'step' | 'finish';
@@ -65,28 +63,29 @@ export default function RecipeStepsScreen() {
   const appStateRef = useRef(AppState.currentState);
   const shouldResumeOnFocusRef = useRef(false);
 
-  const {
-    isListening,
-    setIsListening,
-    recognitionActiveRef,
-    restartingRef,
-    screenFocusedRef,
-    navigatingRef,
-    stopRecognitionNow,
-    ensurePermission,
-  } = useVoiceNavigation();
-
   const shouldIgnoreCommand = useCommandDebounce(400);
 
   const currentCardIndexRef = useRef(0);
-  const executeVoiceCommandRef = useRef<(text: string) => void>(() => {});
-  const restartVoiceNavigationRef = useRef<() => void>(() => {});
+  const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
+  const selectedModelRef = useRef<SpeechModel>('android');
+  const commandStoreRef = useRef<StoredVoiceCommands>({});
+  const onResultRef = useRef<(text: string) => void>(() => {});
+
+  const vosk = useVoskModel();
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [modalType, setModalType] = useState<ModalType>(null);
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [lastAction, setLastAction] = useState('');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
+  const [selectedModel, setSelectedModel] = useState<SpeechModel>('android');
+
+  const { isListening, navigatingRef, stop } = useVoiceSession({
+    localeRef: selectedLocaleRef,
+    modelRef: selectedModelRef,
+    model: selectedModel,
+    onResult: useCallback((text: string) => onResultRef.current(text), []),
+  });
 
   const modalTypeRef = useRef<ModalType>(null);
 
@@ -150,9 +149,8 @@ export default function RecipeStepsScreen() {
 
   const stopEverything = useCallback(() => {
     clearRedirectTimeout();
-    Speech.stop();
-    stopRecognitionNow();
-  }, [clearRedirectTimeout, stopRecognitionNow]);
+    stop();
+  }, [clearRedirectTimeout, stop]);
 
   const speakText = useCallback(
     (text: string, onDone?: () => void) => {
@@ -277,81 +275,6 @@ export default function RecipeStepsScreen() {
     }
   }, [cards, clearRedirectTimeout, speakText]);
 
-  const startVoiceNavigation = useCallback(async () => {
-    try {
-      if (!screenFocusedRef.current) return;
-      if (recognitionActiveRef.current) return;
-      if (navigatingRef.current) return;
-
-      const granted = await ensurePermission();
-
-      if (!granted) {
-        Alert.alert(
-          'Permission refusée',
-          "L'accès au microphone est nécessaire pour utiliser la navigation vocale."
-        );
-        return;
-      }
-
-      if (!screenFocusedRef.current) return;
-
-      const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
-      const localeToUse: SpeechLocale =
-        savedLocale === 'fr-BE' ||
-        savedLocale === 'fr-FR' ||
-        savedLocale === 'fr-CA' ||
-        savedLocale === 'fr-CH'
-          ? savedLocale
-          : 'fr-BE';
-
-      setSelectedLocale(localeToUse);
-
-      if (!screenFocusedRef.current) return;
-
-      const defaultService =
-        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
-
-      const servicePackage =
-        typeof defaultService === 'string'
-          ? defaultService
-          : defaultService?.packageName;
-
-      recognitionActiveRef.current = true;
-
-      ExpoSpeechRecognitionModule.start({
-        lang: localeToUse,
-        interimResults: false,
-        maxAlternatives: 1,
-        continuous: true,
-        requiresOnDeviceRecognition: false,
-        addsPunctuation: false,
-        androidRecognitionServicePackage: servicePackage,
-      });
-    } catch {
-      recognitionActiveRef.current = false;
-      setIsListening(false);
-    }
-  }, [ensurePermission]);
-
-  const restartVoiceNavigation = useCallback(() => {
-    if (!screenFocusedRef.current) return;
-    if (restartingRef.current) return;
-    if (navigatingRef.current) return;
-
-    restartingRef.current = true;
-    recognitionActiveRef.current = false;
-
-    setTimeout(async () => {
-      try {
-        if (screenFocusedRef.current && !navigatingRef.current) {
-          await startVoiceNavigation();
-        }
-      } finally {
-        restartingRef.current = false;
-      }
-    }, 300);
-  }, [startVoiceNavigation]);
-
   const closeModalAndResumeStep = useCallback(() => {
     setModalType(null);
     setLastAction('Fermeture de la fenêtre');
@@ -434,239 +357,63 @@ export default function RecipeStepsScreen() {
       const text = normalizeText(rawText);
       if (!text) return;
 
-      const ingredientCommands = [
-        'ingredient',
-        'ingredients',
-        'ouvre les ingredient',
-        'ouvre les ingredients',
-        'ouvrir les ingredient',
-        'ouvrir les ingredients',
-        'montre les ingredient',
-        'montre les ingredients',
-        'affiche les ingredient',
-        'affiche les ingredients',
-        'liste des ingredient',
-        'liste des ingredients',
-      ];
+      const store = commandStoreRef.current;
+      const stepsCmds = voiceCommands['recipe-steps'];
+      const n = normalizeText;
 
-      const utensilCommands = [
-        'ustensile',
-        'ustensiles',
-        'ouvre les ustensile',
-        'ouvre les ustensiles',
-        'ouvrir les ustensile',
-        'ouvrir les ustensiles',
-        'montre les ustensile',
-        'montre les ustensiles',
-        'affiche les ustensile',
-        'affiche les ustensiles',
-      ];
-
-      const helpCommands = [
-        'aide',
-        'ouvre aide',
-        'ouvrir aide',
-        'commandes',
-        'aide vocale',
-      ];
-
-      const repeatCommands = [
-        'repeter',
-        'répéter',
-        'repete',
-        'répète',
-        'repete etape',
-        'répète etape',
-        'repeter etape',
-        'répéter étape',
-        'repeter l etape',
-        'répéter l étape',
-        'relis',
-        'relire',
-        'relecture',
-      ];
-
-      const repeatIngredientsCommands = [
-        'repete les ingredients',
-        'répète les ingrédients',
-        'relis les ingredients',
-        'relis les ingrédients',
-        'redis les ingredients',
-        'redis les ingrédients',
-      ];
-
-      const repeatUtensilsCommands = [
-        'repete les ustensiles',
-        'répète les ustensiles',
-        'relis les ustensiles',
-        'redis les ustensiles',
-      ];
-
-      const closeIngredientsCommands = [
-        'fermer les ingredients',
-        'ferme les ingredients',
-        'fermer ingredients',
-        'ferme ingredients',
-        'fermer la liste des ingredients',
-        'fermer la fenetre des ingredients',
-      ];
-
-      const closeUtensilsCommands = [
-        'fermer les ustensiles',
-        'ferme les ustensiles',
-        'fermer ustensiles',
-        'ferme ustensiles',
-        'fermer la liste des ustensiles',
-        'fermer la fenetre des ustensiles',
-      ];
-
-      const closeHelpCommands = [
-        'fermer aide',
-        'ferme aide',
-        'fermer l aide',
-        'ferme l aide',
-        'fermer les commandes',
-        'fermer la fenetre d aide',
-      ];
-
-      const closeModalGenericCommands = [
-        'fermer la fenetre',
-        'ferme la fenetre',
-        'fermer',
-        'ferme',
-      ];
-
-      const previousCommands = [
-        'etape precedente',
-        'recette precedente',
-        'slide precedente',
-        'precedente',
-        'precedent',
-      ];
-
-      const nextCommands = [
-        'etape suivante',
-        'recette suivante',
-        'slide suivante',
-        'suivante',
-        'suivant',
-      ];
+      const closeCommands = stepsCmds.close.map(n);
+      const repeatCommands = [...stepsCmds.repeat, ...(store['steps_repeat'] ?? [])].map(n);
+      const ingredientCommands = [...stepsCmds.ingredients, ...(store['steps_ingredients'] ?? [])].map(n);
+      const utensilCommands = [...stepsCmds.utensils, ...(store['steps_utensils'] ?? [])].map(n);
+      const helpCommands = [...stepsCmds.help, ...(store['steps_help'] ?? [])].map(n);
+      const previousCommands = [...stepsCmds.previous, ...(store['steps_previous'] ?? [])].map(n);
+      const nextCommands = [...stepsCmds.next, ...(store['steps_next'] ?? [])].map(n);
+      const homeCommands = stepsCmds.home.map(n);
+      const settingsCommands = voiceCommands.recipe.settings.map(n);
 
       const finishCommands = [
-        'terminer',
-        'termine',
-        'fin de recette',
-        'aller a la fin',
-        'va a la fin',
-        'recette terminee',
-        'finir la recette',
-        'finir',
-      ];
-
-      const settingsCommands = [
-        'ouvre les parametres',
-        'ouvrir les parametres',
-        'ouvre parametres',
-        'ouvrir parametres',
-        'parametres',
-        'reglages',
-        'options',
-        'settings',
-      ];
+        'terminer', 'termine', 'fin de recette', 'aller a la fin',
+        'va a la fin', 'recette terminee', 'finir la recette', 'finir',
+      ].map(n);
 
       const backCommands = [
-        'retour a la recette',
-        'retour recette',
-        'revenir a la recette',
-        'quitter les etapes',
-        'sortir des etapes',
-      ];
-
-      const homeCommands = [
-        'menu principal',
-        'retour a l accueil',
-        'retour accueil',
-        'aller a l accueil',
-        'ouvre l accueil',
-        'ouvrir l accueil',
-      ];
+        'retour a la recette', 'retour recette', 'revenir a la recette',
+        'quitter les etapes', 'sortir des etapes',
+      ].map(n);
 
       const currentIndex = currentCardIndexRef.current;
 
       const containsOneOf = (commands: string[]) =>
         commands.some((command) => text.includes(normalizeText(command)));
 
-      if (
-        matchesExactCommand(text, repeatIngredientsCommands) ||
-        matchesPhraseCommand(text, repeatIngredientsCommands)
-      ) {
-        if (modalTypeRef.current === 'ingredients') {
-          if (shouldIgnoreCommand(`repeat-ingredients-${currentIndex}`)) return;
-          setLastAction('Répétition des ingrédients');
-          speakModalContent();
-        }
-        return;
-      }
-
-      if (
-        matchesExactCommand(text, repeatUtensilsCommands) ||
-        matchesPhraseCommand(text, repeatUtensilsCommands)
-      ) {
-        if (modalTypeRef.current === 'utensils') {
-          if (shouldIgnoreCommand(`repeat-utensils-${currentIndex}`)) return;
-          setLastAction('Répétition des ustensiles');
-          speakModalContent();
-        }
-        return;
-      }
-
-      if (containsOneOf(closeIngredientsCommands)) {
-        if (modalTypeRef.current === 'ingredients') {
-          if (shouldIgnoreCommand(`close-ingredients-${currentIndex}`)) return;
-          setLastAction('Fermeture des ingrédients');
-          closeModalAndResumeStep();
-        }
-        return;
-      }
-
-      if (containsOneOf(closeUtensilsCommands)) {
-        if (modalTypeRef.current === 'utensils') {
-          if (shouldIgnoreCommand(`close-utensils-${currentIndex}`)) return;
-          setLastAction('Fermeture des ustensiles');
-          closeModalAndResumeStep();
-        }
-        return;
-      }
-
-      if (containsOneOf(closeHelpCommands)) {
-        if (modalTypeRef.current === 'help') {
-          if (shouldIgnoreCommand(`close-help-${currentIndex}`)) return;
-          setLastAction("Fermeture de l'aide");
-          closeModalAndResumeStep();
-        }
-        return;
-      }
-
-      if (containsOneOf(closeModalGenericCommands)) {
+      // Close any open modal
+      if (containsOneOf(closeCommands)) {
         if (modalTypeRef.current !== null) {
           if (shouldIgnoreCommand(`close-modal-${currentIndex}`)) return;
+          setLastAction("Fermeture de la fenetre");
           closeModalAndResumeStep();
+        }
+        return;
+      }
+
+      // Repeat: modal content if modal open, step text if no modal
+      if (
+        matchesExactCommand(text, repeatCommands) ||
+        matchesPhraseCommand(text, repeatCommands)
+      ) {
+        if (shouldIgnoreCommand(`repeat-${currentIndex}`)) return;
+        if (modalTypeRef.current !== null) {
+          setLastAction("Repetition");
+          speakModalContent();
+        } else {
+          setLastAction("Repeter l’etape actuelle");
+          resumeCurrentCardSpeech();
         }
         return;
       }
 
       if (modalTypeRef.current !== null) {
         setLastAction(`Commande ignorée pendant la fenêtre : ${rawText}`);
-        return;
-      }
-
-      if (
-        matchesExactCommand(text, repeatCommands) ||
-        matchesPhraseCommand(text, repeatCommands)
-      ) {
-        if (shouldIgnoreCommand(`repeat-${currentIndex}`)) return;
-        setLastAction('Répéter l’étape actuelle');
-        resumeCurrentCardSpeech();
         return;
       }
 
@@ -753,98 +500,45 @@ export default function RecipeStepsScreen() {
   );
 
   useEffect(() => {
-    executeVoiceCommandRef.current = executeVoiceCommand;
+    onResultRef.current = (transcript: string) => {
+      setRecognizedCommand(transcript);
+      executeVoiceCommand(transcript);
+    };
   }, [executeVoiceCommand]);
 
   useEffect(() => {
-    restartVoiceNavigationRef.current = restartVoiceNavigation;
-  }, [restartVoiceNavigation]);
-
-  useEffect(() => {
-    return () => {
-      stopEverything();
-    };
+    return () => { stopEverything(); };
   }, [stopEverything]);
+
+  useFocusEffect(useCallback(() => {
+    AsyncStorage.multiGet([MODEL_KEY, LOCALE_KEY, VOICE_COMMANDS_KEY]).then((results) => {
+      const savedModel = results[0][1];
+      const savedLocale = results[1][1];
+      const savedCommands = results[2][1];
+
+      if (savedModel === 'android' || savedModel === 'vosk') {
+        selectedModelRef.current = savedModel as SpeechModel;
+        setSelectedModel(savedModel as SpeechModel);
+      }
+      if (savedLocale === 'fr-BE' || savedLocale === 'fr-FR' ||
+          savedLocale === 'fr-CA' || savedLocale === 'fr-CH') {
+        selectedLocaleRef.current = savedLocale as SpeechLocale;
+        setSelectedLocale(savedLocale as SpeechLocale);
+      }
+      if (savedCommands) {
+        commandStoreRef.current = JSON.parse(savedCommands);
+      }
+    }).catch(() => {});
+  }, []));
 
   useFocusEffect(
     useCallback(() => {
-      screenFocusedRef.current = true;
-      navigatingRef.current = false;
-
-      const subStart = addSpeechRecognitionListener('start', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = true;
-        setIsListening(true);
-      });
-
-      const subEnd = addSpeechRecognitionListener('end', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = false;
-        setIsListening(false);
-
-        if (!navigatingRef.current) {
-          restartVoiceNavigationRef.current();
-        }
-      });
-
-      const subError = addSpeechRecognitionListener('error', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = false;
-        setIsListening(false);
-
-        if (!navigatingRef.current) {
-          restartVoiceNavigationRef.current();
-        }
-      });
-
-      const subResult = addSpeechRecognitionListener('result', (event: any) => {
-        if (!screenFocusedRef.current) return;
-        if (navigatingRef.current) return;
-
-        const transcript =
-          event.results?.find((r: any) => r?.transcript?.trim())?.transcript?.trim() ??
-          event.results?.[0]?.transcript?.trim() ??
-          '';
-
-        if (!transcript) return;
-
-        setRecognizedCommand(transcript);
-        executeVoiceCommandRef.current(transcript);
-      });
-
-      startVoiceNavigation();
-
       if (shouldResumeOnFocusRef.current) {
         shouldResumeOnFocusRef.current = false;
-
-        setTimeout(() => {
-          resumeCurrentCardSpeech();
-        }, 200);
+        setTimeout(() => { resumeCurrentCardSpeech(); }, 200);
       }
-
-      return () => {
-        subStart.remove();
-        subEnd.remove();
-        subError.remove();
-        subResult.remove();
-
-        screenFocusedRef.current = false;
-        recognitionActiveRef.current = false;
-        restartingRef.current = false;
-
-        try {
-          ExpoSpeechRecognitionModule.abort();
-        } catch {}
-
-        try {
-          ExpoSpeechRecognitionModule.stop();
-        } catch {}
-
-        setIsListening(false);
-        Speech.stop();
-        clearRedirectTimeout();
-      };
-    }, [resumeCurrentCardSpeech, startVoiceNavigation, clearRedirectTimeout])
+      return () => { clearRedirectTimeout(); };
+    }, [resumeCurrentCardSpeech, clearRedirectTimeout])
   );
 
   useEffect(() => {
@@ -1182,6 +876,8 @@ export default function RecipeStepsScreen() {
 
           <VoiceStatus
             locale={selectedLocale}
+            model={selectedModel}
+            voskStatus={vosk.status}
             isListening={isListening}
             recognized={recognizedCommand}
             action={lastAction}

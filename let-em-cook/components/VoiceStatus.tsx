@@ -1,3 +1,4 @@
+import { ModelStatus, SpeechModel } from '@/types/speech';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -5,19 +6,32 @@ type Props = {
   recognized: string;
   action: string;
   locale: string;
+  model: SpeechModel;
+  voskStatus?: ModelStatus;
   isListening: boolean;
 };
 
-export default function VoiceStatus({ recognized, action, locale, isListening }: Props) {
+function getMicStatus(isListening: boolean, model: SpeechModel, voskStatus?: ModelStatus) {
+  if (isListening) return 'écoute active';
+  if (model === 'vosk') {
+    if (voskStatus === 'loading') return 'chargement modèle...';
+    if (voskStatus === 'idle' || voskStatus === 'error') return 'modèle non chargé';
+  }
+  return 'relance...';
+}
+
+export default function VoiceStatus({ recognized, action, locale, model, voskStatus, isListening }: Props) {
   return (
     <>
-      <View style={styles.infoRow}>
-        <Text style={styles.infoText}>Variante vocale : {locale}</Text>
-      </View>
+      {model === 'android' && (
+        <View style={styles.infoRow}>
+          <Text style={styles.infoText}>Variante vocale : {locale}</Text>
+        </View>
+      )}
 
       <View style={styles.infoRow}>
         <Text style={styles.infoText}>
-          Statut micro : {isListening ? 'écoute active' : 'relance...'}
+          Statut micro : {getMicStatus(isListening, model, voskStatus)} | {model}
         </Text>
       </View>
 

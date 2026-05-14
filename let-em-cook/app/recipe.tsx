@@ -1,25 +1,21 @@
+import voiceCommands from '@/assets/data/commands.json';
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
 import HelpModal from '@/components/HelpModal';
 import RecipeNotFound from '@/components/RecipeNotFound';
 import { commonStyles } from '@/styles/common';
-import { LOCALE_KEY, STEP_KEY_PREFIX } from '@/constants/storage';
+import { LOCALE_KEY, MODEL_KEY, STEP_KEY_PREFIX, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
-import { useVoiceNavigation } from '@/hooks/useVoiceNavigation';
-import { SpeechLocale } from '@/types/speech';
+import { useVoiceSession } from '@/hooks/useVoiceSession';
+import { useVoskModel } from '@/hooks/useVoskModel';
+import { SpeechLocale, SpeechModel } from '@/types/speech';
 import { normalizeText } from '@/utils/text';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  addSpeechRecognitionListener,
-  ExpoSpeechRecognitionModule,
-} from '@jamsch/expo-speech-recognition';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import * as Speech from 'expo-speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -30,6 +26,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 const SCROLL_AMOUNT = 260;
 
+type StoredVoiceCommands = Record<string, string[]>;
+
+function getMicStatus(isListening: boolean, model: SpeechModel, voskStatus: string) {
+  if (isListening) return 'écoute active';
+  if (model === 'vosk') {
+    if (voskStatus === 'loading') return 'chargement modèle...';
+    if (voskStatus === 'idle' || voskStatus === 'error') return 'modèle non chargé';
+  }
+  return 'relance...';
+}
+
 export default function RecipeScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
 
@@ -38,100 +45,63 @@ export default function RecipeScreen() {
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [lastAction, setLastAction] = useState('');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
-
-  const {
-    isListening,
-    setIsListening,
-    recognitionActiveRef,
-    restartingRef,
-    screenFocusedRef,
-    navigatingRef,
-    stopRecognitionNow,
-    ensurePermission,
-  } = useVoiceNavigation();
+  const [selectedModel, setSelectedModel] = useState<SpeechModel>('android');
 
   const isDuplicateCommand = useCommandDebounce();
+  const vosk = useVoskModel();
 
   const scrollViewRef = useRef<ScrollView>(null);
   const currentScrollYRef = useRef(0);
-  const voiceSessionRef = useRef(0);
+  const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
+  const selectedModelRef = useRef<SpeechModel>('android');
+  const commandStoreRef = useRef<StoredVoiceCommands>({});
+  const onResultRef = useRef<(text: string) => void>(() => {});
 
-  const executeVoiceCommandRef = useRef<(text: string) => void>(() => {});
-  const restartVoiceNavigationRef = useRef<() => void>(() => {});
+  const { isListening, navigatingRef, stop } = useVoiceSession({
+    localeRef: selectedLocaleRef,
+    modelRef: selectedModelRef,
+    model: selectedModel,
+    onResult: useCallback((text: string) => onResultRef.current(text), []),
+  });
 
   const dish = dishes.find((item) => item.id === id);
 
-  const stopEverything = useCallback(() => {
-    Speech.stop();
-    stopRecognitionNow();
-  }, [stopRecognitionNow]);
-
   const openSettings = useCallback(() => {
     if (navigatingRef.current) return;
-
     navigatingRef.current = true;
     setLastAction('Ouverture des paramètres');
-    stopEverything();
-
+    stop();
     router.push('/settings');
-
-    setTimeout(() => {
-      navigatingRef.current = false;
-    }, 1000);
-  }, [stopEverything]);
+    setTimeout(() => { navigatingRef.current = false; }, 1000);
+  }, [stop]);
 
   const goHome = useCallback(() => {
     if (navigatingRef.current) return;
-
     navigatingRef.current = true;
     setLastAction('Retour au menu principal');
-    stopEverything();
-
+    stop();
     router.replace('/');
-
-    setTimeout(() => {
-      navigatingRef.current = false;
-    }, 1000);
-  }, [stopEverything]);
+    setTimeout(() => { navigatingRef.current = false; }, 1000);
+  }, [stop]);
 
   const handleGoToSteps = useCallback(() => {
     if (!dish || navigatingRef.current) return;
-
     navigatingRef.current = true;
     setLastAction('Ouverture des étapes');
-    stopEverything();
-
-    router.push({
-      pathname: '/recipe-steps',
-      params: {
-        id: dish.id,
-        startAtIntro: 'true',
-      },
-    });
-
-    setTimeout(() => {
-      navigatingRef.current = false;
-    }, 1000);
-  }, [dish, stopEverything]);
+    stop();
+    router.push({ pathname: '/recipe-steps', params: { id: dish.id, startAtIntro: 'true' } });
+    setTimeout(() => { navigatingRef.current = false; }, 1000);
+  }, [dish, stop]);
 
   const scrollDown = useCallback(() => {
     currentScrollYRef.current += SCROLL_AMOUNT;
-    scrollViewRef.current?.scrollTo({
-      y: currentScrollYRef.current,
-      animated: true,
-    });
+    scrollViewRef.current?.scrollTo({ y: currentScrollYRef.current, animated: true });
     setLastAction('Défilement vers le bas');
   }, []);
 
   const scrollUp = useCallback(() => {
-    currentScrollYRef.current = Math.max(
-      0,
-      currentScrollYRef.current - SCROLL_AMOUNT
-    );
-    scrollViewRef.current?.scrollTo({
-      y: currentScrollYRef.current,
-      animated: true,
-    });
+    currentScrollYRef.current = Math.max(0, currentScrollYRef.current - SCROLL_AMOUNT);
+    scrollViewRef.current?.scrollTo({ y: currentScrollYRef.current, animated: true });
     setLastAction('Défilement vers le haut');
   }, []);
 
@@ -140,319 +110,113 @@ export default function RecipeScreen() {
       const text = normalizeText(rawText);
       if (!text) return;
 
-      const downCommands = [
-        'vers le bas',
-        'descendre',
-        'descends',
-        'defile vers le bas',
-        'scroll vers le bas',
-      ];
+      const store = commandStoreRef.current;
+      const recipeCmds = voiceCommands.recipe;
 
-      const upCommands = [
-        'vers le haut',
-        'monter',
-        'monte',
-        'defile vers le haut',
-        'scroll vers le haut',
-      ];
-
-      const startCommands = [
-        'commencer les etapes',
-        'commence les etapes',
-        'demarrer les etapes',
-        'demarre les etapes',
-        'lancer les etapes',
-        'lance les etapes',
-        'ouvre les etapes',
-        'ouvrir les etapes',
-        'start',
-      ];
-
-      const settingsCommands = [
-        'ouvre les parametres',
-        'ouvrir les parametres',
-        'ouvre parametres',
-        'ouvrir parametres',
-        'parametres',
-        'reglages',
-        'options',
-      ];
-
-      const backHomeCommands = [
-        'menu principal',
-        'retour menu principal',
-        'retour accueil',
-        'retour a l accueil',
-        'aller a l accueil',
-        'ouvre l accueil',
-        'ouvrir l accueil',
-        'back accueil',
-      ];
-
-      const exactMatch = (commands: string[]) =>
-        commands.some((cmd) => normalizeText(cmd) === text);
+      const downCommands = [...recipeCmds.down].map(normalizeText);
+      const upCommands = [...recipeCmds.up].map(normalizeText);
+      const stepsCommands = [...recipeCmds.steps, ...(store['recipe_select'] ?? [])].map(normalizeText);
+      const settingsCommands = [...recipeCmds.settings].map(normalizeText);
+      const backHomeCommands = [...recipeCmds.home].map(normalizeText);
 
       const containsMatch = (commands: string[]) =>
-        commands.some((cmd) => text.includes(normalizeText(cmd)));
+        commands.some((cmd) => text.includes(cmd));
+      const exactMatch = (commands: string[]) =>
+        commands.some((cmd) => normalizeText(cmd) === text);
 
       if (containsMatch(downCommands)) {
         if (isDuplicateCommand('down')) return;
         scrollDown();
         return;
       }
-
       if (containsMatch(upCommands)) {
         if (isDuplicateCommand('up')) return;
         scrollUp();
         return;
       }
-
-      if (exactMatch(startCommands)) {
+      if (exactMatch(stepsCommands)) {
         if (isDuplicateCommand('start')) return;
         handleGoToSteps();
         return;
       }
-
       if (exactMatch(settingsCommands)) {
         if (isDuplicateCommand('settings')) return;
         openSettings();
         return;
       }
-
       if (exactMatch(backHomeCommands)) {
         if (isDuplicateCommand('home')) return;
         goHome();
         return;
       }
-
       setLastAction(`Commande inconnue: ${rawText}`);
     },
-    [goHome, handleGoToSteps, openSettings, scrollDown, scrollUp]
+    [goHome, handleGoToSteps, openSettings, scrollDown, scrollUp],
   );
 
   useEffect(() => {
-    executeVoiceCommandRef.current = executeVoiceCommand;
+    onResultRef.current = (transcript: string) => {
+      setRecognizedCommand(transcript);
+      executeVoiceCommand(transcript);
+    };
   }, [executeVoiceCommand]);
 
-  const startVoiceNavigation = useCallback(
-    async (sessionId?: number) => {
-      try {
-        if (!screenFocusedRef.current) return;
-        if (recognitionActiveRef.current) return;
-        if (navigatingRef.current) return;
-
-        const granted = await ensurePermission();
-
-        if (!granted) {
-          Alert.alert(
-            'Permission refusée',
-            "L'accès au microphone est nécessaire pour utiliser la navigation vocale."
-          );
-          return;
-        }
-
-        if (!screenFocusedRef.current) return;
-        if (sessionId != null && sessionId !== voiceSessionRef.current) return;
-
-        const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
-        const localeToUse =
-          savedLocale === 'fr-BE' ||
-          savedLocale === 'fr-FR' ||
-          savedLocale === 'fr-CA' ||
-          savedLocale === 'fr-CH'
-            ? savedLocale
-            : 'fr-BE';
-
-        setSelectedLocale(localeToUse);
-
-        if (!screenFocusedRef.current) return;
-        if (sessionId != null && sessionId !== voiceSessionRef.current) return;
-
-        const defaultService =
-          ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
-
-        const servicePackage =
-          typeof defaultService === 'string'
-            ? defaultService
-            : defaultService?.packageName;
-
-        recognitionActiveRef.current = true;
-
-        ExpoSpeechRecognitionModule.start({
-          lang: localeToUse,
-          interimResults: false,
-          maxAlternatives: 1,
-          continuous: true,
-          requiresOnDeviceRecognition: false,
-          addsPunctuation: false,
-          androidRecognitionServicePackage: servicePackage,
-        });
-      } catch {
-        recognitionActiveRef.current = false;
-      }
-    },
-    []
-  );
-
-  const restartVoiceNavigation = useCallback(() => {
-    if (!screenFocusedRef.current) return;
-    if (restartingRef.current) return;
-    if (navigatingRef.current) return;
-
-    restartingRef.current = true;
-    recognitionActiveRef.current = false;
-
-    const sessionId = voiceSessionRef.current;
-
-    setTimeout(async () => {
-      try {
-        if (
-          screenFocusedRef.current &&
-          !navigatingRef.current &&
-          sessionId === voiceSessionRef.current
-        ) {
-          await startVoiceNavigation(sessionId);
-        }
-      } finally {
-        restartingRef.current = false;
-      }
-    }, 300);
-  }, [startVoiceNavigation]);
-
   useEffect(() => {
-    restartVoiceNavigationRef.current = restartVoiceNavigation;
-  }, [restartVoiceNavigation]);
+    return () => { stop(); };
+  }, [stop]);
 
-  useEffect(() => {
-    return () => {
-      stopEverything();
-    };
-  }, [stopEverything]);
+  useFocusEffect(useCallback(() => {
+    AsyncStorage.multiGet([MODEL_KEY, LOCALE_KEY, VOICE_COMMANDS_KEY]).then((results) => {
+      const savedModel = results[0][1];
+      const savedLocale = results[1][1];
+      const savedCommands = results[2][1];
+
+      if (savedModel === 'android' || savedModel === 'vosk') {
+        selectedModelRef.current = savedModel as SpeechModel;
+        setSelectedModel(savedModel as SpeechModel);
+      }
+      if (savedLocale === 'fr-BE' || savedLocale === 'fr-FR' ||
+          savedLocale === 'fr-CA' || savedLocale === 'fr-CH') {
+        selectedLocaleRef.current = savedLocale as SpeechLocale;
+        setSelectedLocale(savedLocale as SpeechLocale);
+      }
+      if (savedCommands) {
+        commandStoreRef.current = JSON.parse(savedCommands);
+      }
+    }).catch(() => {});
+  }, []));
 
   useEffect(() => {
     const loadStepFromStorage = async () => {
-      if (!id) {
-        setCurrentStepIndex(0);
-        return;
-      }
-
+      if (!id) { setCurrentStepIndex(0); return; }
       try {
         const key = `${STEP_KEY_PREFIX}${id}`;
         const saved = await AsyncStorage.getItem(key);
-
         if (saved != null) {
           const parsed = Number(saved);
-          if (!Number.isNaN(parsed)) {
-            setCurrentStepIndex(parsed);
-            return;
-          }
+          if (!Number.isNaN(parsed)) { setCurrentStepIndex(parsed); return; }
         }
-
         setCurrentStepIndex(0);
-      } catch (e) {
-        console.warn('Erreur chargement étape recette :', e);
+      } catch {
         setCurrentStepIndex(0);
       }
     };
-
     loadStepFromStorage();
   }, [id]);
-
-  useFocusEffect(
-    useCallback(() => {
-      voiceSessionRef.current += 1;
-      const sessionId = voiceSessionRef.current;
-
-      screenFocusedRef.current = true;
-      navigatingRef.current = false;
-
-      const subStart = addSpeechRecognitionListener('start', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = true;
-        setIsListening(true);
-      });
-
-      const subEnd = addSpeechRecognitionListener('end', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = false;
-        setIsListening(false);
-
-        if (!navigatingRef.current) {
-          restartVoiceNavigationRef.current();
-        }
-      });
-
-      const subError = addSpeechRecognitionListener('error', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = false;
-        setIsListening(false);
-
-        if (!navigatingRef.current) {
-          restartVoiceNavigationRef.current();
-        }
-      });
-
-      const subResult = addSpeechRecognitionListener('result', (event) => {
-        if (!screenFocusedRef.current) return;
-        if (navigatingRef.current) return;
-
-        const transcript =
-          event.results?.find((result) => result?.transcript?.trim())?.transcript?.trim() ??
-          event.results?.[0]?.transcript?.trim() ??
-          '';
-
-        if (!transcript) return;
-
-        setRecognizedCommand(transcript);
-        executeVoiceCommandRef.current(transcript);
-      });
-
-      startVoiceNavigation(sessionId);
-
-      return () => {
-        subStart.remove();
-        subEnd.remove();
-        subError.remove();
-        subResult.remove();
-
-        screenFocusedRef.current = false;
-        voiceSessionRef.current += 1;
-        recognitionActiveRef.current = false;
-        restartingRef.current = false;
-
-        try {
-          ExpoSpeechRecognitionModule.abort();
-        } catch {}
-
-        try {
-          ExpoSpeechRecognitionModule.stop();
-        } catch {}
-
-        Speech.stop();
-      };
-    }, [startVoiceNavigation])
-  );
 
   if (!dish || !id) {
     return <RecipeNotFound />;
   }
 
   const totalSteps = dish.steps?.length ?? 0;
-  const displayedStepNumber =
-    totalSteps === 0 ? 0 : currentStepIndex + 1;
+  const displayedStepNumber = totalSteps === 0 ? 0 : currentStepIndex + 1;
 
   return (
     <View
-      style={[
-        commonStyles.screenFull,
-        commonStyles.recipeScreenBackground,
-      ]}
+      style={[commonStyles.screenFull, commonStyles.recipeScreenBackground]}
     >
       <Stack.Screen options={{ headerShown: false }} />
-      <SafeAreaView
-        edges={['top']}
-        style={commonStyles.recipeTopSafeArea}
-      />
+      <SafeAreaView edges={['top']} style={commonStyles.recipeTopSafeArea} />
 
       <View style={commonStyles.recipeContainer}>
         <Header rightIcon="back-settings" />
@@ -475,28 +239,18 @@ export default function RecipeScreen() {
           <Text style={commonStyles.recipeTitle}>{dish.title}</Text>
 
           <View style={commonStyles.recipeSectionCard}>
-            <Text style={commonStyles.recipeSectionTitle}>
-              Ingrédients
-            </Text>
+            <Text style={commonStyles.recipeSectionTitle}>Ingrédients</Text>
             {dish.ingredients.map((ingredient, index) => (
-              <Text
-                key={index}
-                style={commonStyles.recipeListItem}
-              >
+              <Text key={index} style={commonStyles.recipeListItem}>
                 • {ingredient}
               </Text>
             ))}
           </View>
 
           <View style={commonStyles.recipeSectionCard}>
-            <Text style={commonStyles.recipeSectionTitle}>
-              Ustensiles
-            </Text>
+            <Text style={commonStyles.recipeSectionTitle}>Ustensiles</Text>
             {dish.utensils.map((utensil, index) => (
-              <Text
-                key={index}
-                style={commonStyles.recipeListItem}
-              >
+              <Text key={index} style={commonStyles.recipeListItem}>
                 • {utensil}
               </Text>
             ))}
@@ -504,9 +258,7 @@ export default function RecipeScreen() {
 
           <View style={commonStyles.recipeSectionCard}>
             <View style={commonStyles.recipeStepsHeader}>
-              <Text style={commonStyles.recipeSectionTitle}>
-                Étapes
-              </Text>
+              <Text style={commonStyles.recipeSectionTitle}>Étapes</Text>
 
               <Pressable
                 style={commonStyles.recipePlayButton}
@@ -514,32 +266,29 @@ export default function RecipeScreen() {
               >
                 <Ionicons name="play" size={18} color="#FFFFFF" />
                 <Text style={commonStyles.recipePlayButtonText}>
-                  {totalSteps > 0
-                    ? `Étape ${displayedStepNumber}`
-                    : 'Play'}
+                  {totalSteps > 0 ? `Étape ${displayedStepNumber}` : 'Play'}
                 </Text>
               </Pressable>
             </View>
 
             {dish.steps.map((step, index) => (
-              <Text
-                key={index}
-                style={commonStyles.recipeListItem}
-              >
+              <Text key={index} style={commonStyles.recipeListItem}>
                 {index + 1}. {step}
               </Text>
             ))}
           </View>
 
-          <View style={commonStyles.recipeVoiceInfoRow}>
-            <Text style={commonStyles.recipeVoiceInfoText}>
-              Variante vocale : {selectedLocale}
-            </Text>
-          </View>
+          {selectedModel === 'android' && (
+            <View style={commonStyles.recipeVoiceInfoRow}>
+              <Text style={commonStyles.recipeVoiceInfoText}>
+                Variante vocale : {selectedLocale}
+              </Text>
+            </View>
+          )}
 
           <View style={commonStyles.recipeVoiceInfoSmallRow}>
             <Text style={commonStyles.recipeVoiceInfoText}>
-              Statut micro : {isListening ? 'écoute active' : 'relance...'}
+              Statut micro : {getMicStatus(isListening, selectedModel, vosk.status)} | {selectedModel}
             </Text>
           </View>
 
@@ -555,11 +304,7 @@ export default function RecipeScreen() {
               style={commonStyles.recipeHelpButton}
               hitSlop={10}
             >
-              <Ionicons
-                name="help-circle-outline"
-                size={14}
-                color="#5C4033"
-              />
+              <Ionicons name="help-circle-outline" size={14} color="#5C4033" />
               <Text style={commonStyles.recipeHelpButtonText}>Aide</Text>
             </Pressable>
           </View>

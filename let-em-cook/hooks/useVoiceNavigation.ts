@@ -3,12 +3,18 @@ import { useCallback, useRef, useState } from 'react';
 
 export function useVoiceNavigation() {
   const [isListening, setIsListening] = useState(false);
+  const [screenFocused, setScreenFocusedState] = useState(false);
 
   const recognitionActiveRef = useRef(false);
   const restartingRef = useRef(false);
   const permissionGrantedRef = useRef(false);
   const screenFocusedRef = useRef(false);
   const navigatingRef = useRef(false);
+
+  const setScreenFocused = useCallback((v: boolean) => {
+    screenFocusedRef.current = v;
+    setScreenFocusedState(v);
+  }, []);
 
   const stopRecognitionNow = useCallback(() => {
     recognitionActiveRef.current = false;
@@ -28,6 +34,8 @@ export function useVoiceNavigation() {
   return {
     isListening,
     setIsListening,
+    screenFocused,
+    setScreenFocused,
     recognitionActiveRef,
     restartingRef,
     permissionGrantedRef,

@@ -194,7 +194,6 @@ export const commonStyles = StyleSheet.create({
     backgroundColor: colors.settingsBg,
   },
   settingsContent: {
-    flex: 1,
     paddingHorizontal: 24,
     paddingTop: 24,
   },

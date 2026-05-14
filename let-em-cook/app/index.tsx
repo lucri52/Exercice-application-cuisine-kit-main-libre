@@ -1,23 +1,20 @@
+import voiceCommands from '@/assets/data/commands.json';
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
 import HelpModal from '@/components/HelpModal';
 import { commonStyles } from '@/styles/common';
-import { LOCALE_KEY } from '@/constants/storage';
+import { LOCALE_KEY, MODEL_KEY, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
-import { useVoiceNavigation } from '@/hooks/useVoiceNavigation';
-import { SpeechLocale } from '@/types/speech';
+import { useVoiceSession } from '@/hooks/useVoiceSession';
+import { getCachedPreferredModel, useVoskModel } from '@/hooks/useVoskModel';
+import { SpeechLocale, SpeechModel } from '@/types/speech';
 import { normalizeText } from '@/utils/text';
-import {
-  ExpoSpeechRecognitionModule,
-  addSpeechRecognitionListener,
-} from '@jamsch/expo-speech-recognition';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { router } from 'expo-router';
 import * as Speech from 'expo-speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Dimensions,
   FlatList,
   Image,
@@ -36,34 +33,43 @@ const SPACING = 16;
 const SIDE_PADDING = (width - CARD_WIDTH) / 2;
 const ITEM_FULL_SIZE = CARD_WIDTH + SPACING;
 
+type StoredVoiceCommands = Record<string, string[]>;
+
+function getMicStatus(isListening: boolean, model: SpeechModel, voskStatus: string) {
+  if (isListening) return 'écoute active';
+  if (model === 'vosk') {
+    if (voskStatus === 'loading') return 'chargement modèle...';
+    if (voskStatus === 'idle' || voskStatus === 'error') return 'modèle non chargé';
+  }
+  return 'relance...';
+}
+
 export default function HomeScreen() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
+  const [selectedModel, setSelectedModel] = useState<SpeechModel>(getCachedPreferredModel);
   const [lastAction, setLastAction] = useState('');
   const [helpVisible, setHelpVisible] = useState(false);
 
-  const {
-    isListening,
-    setIsListening,
-    recognitionActiveRef,
-    restartingRef,
-    screenFocusedRef,
-    navigatingRef,
-    stopRecognitionNow,
-    ensurePermission,
-  } = useVoiceNavigation();
-
   const isDuplicateCommand = useCommandDebounce();
+  const vosk = useVoskModel();
 
   const flatListRef = useRef<FlatList>(null);
   const hasMountedRef = useRef(false);
-
   const currentIndexRef = useRef(0);
   const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
+  const selectedModelRef = useRef<SpeechModel>(getCachedPreferredModel());
+  const commandStoreRef = useRef<StoredVoiceCommands>({});
+  const onResultRef = useRef<(text: string) => void>(() => {});
 
-  const executeVoiceCommandRef = useRef<(text: string) => void>(() => {});
-  const restartVoiceNavigationRef = useRef<() => void>(() => {});
+  const { isListening, navigatingRef, stop } = useVoiceSession({
+    localeRef: selectedLocaleRef,
+    modelRef: selectedModelRef,
+    model: selectedModel,
+    onResult: useCallback((text: string) => onResultRef.current(text), []),
+    interimResults: true,
+  });
 
   const setCurrentIndexSafely = (index: number) => {
     const safeIndex = Math.max(0, Math.min(index, dishes.length - 1));
@@ -79,16 +85,12 @@ export default function HomeScreen() {
   const getCurrentDish = () => dishes[currentIndexRef.current];
   const displayedDish = getCurrentDish();
 
-
   const includesAny = (text: string, values: string[]) =>
     values.some((value) => text.includes(value));
 
-
   const scrollToRecipe = (index: number) => {
     const safeIndex = Math.max(0, Math.min(index, dishes.length - 1));
-
     setCurrentIndexSafely(safeIndex);
-
     requestAnimationFrame(() => {
       flatListRef.current?.scrollToIndex({
         index: safeIndex,
@@ -100,24 +102,20 @@ export default function HomeScreen() {
 
   const goToNextRecipe = () => {
     const nextIndex = currentIndexRef.current + 1;
-
     if (nextIndex >= dishes.length) {
       setLastAction('Déjà sur la dernière recette');
       return;
     }
-
     setLastAction('Recette suivante');
     scrollToRecipe(nextIndex);
   };
 
   const goToPreviousRecipe = () => {
     const previousIndex = currentIndexRef.current - 1;
-
     if (previousIndex < 0) {
       setLastAction('Déjà sur la première recette');
       return;
     }
-
     setLastAction('Recette précédente');
     scrollToRecipe(previousIndex);
   };
@@ -125,37 +123,20 @@ export default function HomeScreen() {
   const openCurrentRecipe = () => {
     const dish = getCurrentDish();
     if (!dish || navigatingRef.current) return;
-
     setLastAction(`Ouverture : ${dish.title}`);
     navigatingRef.current = true;
-
-    Speech.stop();
-    stopRecognitionNow();
-
-    router.push({
-      pathname: '/recipe',
-      params: { id: dish.id },
-    });
-
-    setTimeout(() => {
-      navigatingRef.current = false;
-    }, 1000);
+    stop();
+    router.push({ pathname: '/recipe', params: { id: dish.id } });
+    setTimeout(() => { navigatingRef.current = false; }, 1000);
   };
 
   const openSettings = () => {
     if (navigatingRef.current) return;
-
     setLastAction('Ouverture des paramètres');
     navigatingRef.current = true;
-
-    Speech.stop();
-    stopRecognitionNow();
-
+    stop();
     router.push('/settings');
-
-    setTimeout(() => {
-      navigatingRef.current = false;
-    }, 1000);
+    setTimeout(() => { navigatingRef.current = false; }, 1000);
   };
 
   const executeVoiceCommand = useCallback(
@@ -163,265 +144,81 @@ export default function HomeScreen() {
       const text = normalizeText(rawText);
       if (!text) return;
 
-      const nextCommands = [
-        'recette suivante',
-        'plat suivant',
-        'suivante',
-        'suivant',
-        'apres',
-        'next',
-      ];
+      const store = commandStoreRef.current;
+      const homeCmds = voiceCommands.home;
 
-      const previousCommands = [
-        'recette precedente',
-        'plat precedent',
-        'precedente',
-        'precedent',
-        'recette d avant',
-        'avant',
-        'retour',
-        'previous',
-      ];
-
-      const selectCommands = [
-        'ouvre cette recette',
-        'ouvrir cette recette',
-        'choisis cette recette',
-        'choisi cette recette',
-        'ouvre la recette',
-        'ouvrir la recette',
-        'ouvre',
-        'ouvrir',
-        'choisis',
-        'choisi',
-        'selectionne',
-        'selectionner',
-        'cette recette',
-        "celle-la",
-      ];
-
-      const settingsCommands = [
-        'ouvre les parametres',
-        'ouvrir les parametres',
-        'ouvre parametres',
-        'ouvrir parametres',
-        'parametre',
-        'parametres',
-        'reglage',
-        'reglages',
-        'settings',
-        'option',
-      ];
+      const nextCommands = [...homeCmds.next, ...(store['home_next'] ?? [])].map(normalizeText);
+      const previousCommands = [...homeCmds.previous, ...(store['home_previous'] ?? [])].map(normalizeText);
+      const selectCommands = [...homeCmds.open, ...(store['home_select'] ?? [])].map(normalizeText);
+      const settingsCommands = [...homeCmds.settings].map(normalizeText);
 
       if (includesAny(text, nextCommands)) {
         if (isDuplicateCommand('next')) return;
         goToNextRecipe();
         return;
       }
-
       if (includesAny(text, previousCommands)) {
         if (isDuplicateCommand('previous')) return;
         goToPreviousRecipe();
         return;
       }
-
       if (includesAny(text, selectCommands)) {
         if (isDuplicateCommand('select')) return;
         openCurrentRecipe();
         return;
       }
-
       if (includesAny(text, settingsCommands)) {
         if (isDuplicateCommand('settings')) return;
         openSettings();
         return;
       }
-
       setLastAction('Commande inconnue');
     },
-    []
+    [],
   );
 
   useEffect(() => {
-    executeVoiceCommandRef.current = executeVoiceCommand;
+    onResultRef.current = (transcript: string) => {
+      setRecognizedCommand(transcript);
+      executeVoiceCommand(transcript);
+    };
   }, [executeVoiceCommand]);
 
-  const startVoiceNavigation = useCallback(async () => {
-    try {
-      if (!screenFocusedRef.current) return;
-      if (recognitionActiveRef.current) return;
-      if (navigatingRef.current) return;
-
-      const granted = await ensurePermission();
-
-      if (!granted) {
-        Alert.alert(
-          'Permission refusée',
-          "L'accès au microphone est nécessaire pour utiliser la navigation vocale."
-        );
-        return;
-      }
-
-      const defaultService =
-        ExpoSpeechRecognitionModule.getDefaultRecognitionService?.();
-
-      const servicePackage =
-        typeof defaultService === 'string'
-          ? defaultService
-          : defaultService?.packageName;
-
-      setRecognizedCommand('');
-      recognitionActiveRef.current = true;
-
-      ExpoSpeechRecognitionModule.start({
-        lang: selectedLocaleRef.current,
-        interimResults: true,
-        maxAlternatives: 1,
-        continuous: true,
-        requiresOnDeviceRecognition: false,
-        addsPunctuation: false,
-        androidRecognitionServicePackage: servicePackage,
-      });
-    } catch {
-      recognitionActiveRef.current = false;
-    }
-  }, []);
-
-  const restartVoiceNavigation = useCallback(() => {
-    if (!screenFocusedRef.current) return;
-    if (restartingRef.current) return;
-    if (navigatingRef.current) return;
-
-    restartingRef.current = true;
-    recognitionActiveRef.current = false;
-
-    setTimeout(async () => {
-      try {
-        if (screenFocusedRef.current && !navigatingRef.current) {
-          await startVoiceNavigation();
-        }
-      } finally {
-        restartingRef.current = false;
-      }
-    }, 250);
-  }, [startVoiceNavigation]);
-
-  useEffect(() => {
-    restartVoiceNavigationRef.current = restartVoiceNavigation;
-  }, [restartVoiceNavigation]);
-
   const handleMomentumScrollEnd = (
-    event: NativeSyntheticEvent<NativeScrollEvent>
+    event: NativeSyntheticEvent<NativeScrollEvent>,
   ) => {
     const offsetX = event.nativeEvent.contentOffset.x;
     const index = Math.round(offsetX / ITEM_FULL_SIZE);
     setCurrentIndexSafely(index);
   };
 
-  useEffect(() => {
-    const loadSelectedLocale = async () => {
-      try {
-        const savedLocale = await AsyncStorage.getItem(LOCALE_KEY);
+  useFocusEffect(useCallback(() => {
+    AsyncStorage.multiGet([MODEL_KEY, LOCALE_KEY, VOICE_COMMANDS_KEY]).then((results) => {
+      const savedModel = results[0][1];
+      const savedLocale = results[1][1];
+      const savedCommands = results[2][1];
 
-        if (
-          savedLocale === 'fr-BE' ||
-          savedLocale === 'fr-FR' ||
-          savedLocale === 'fr-CA' ||
-          savedLocale === 'fr-CH'
-        ) {
-          setSelectedLocaleSafely(savedLocale);
-        } else {
-          setSelectedLocaleSafely('fr-BE');
-        }
-      } catch (e) {
-        console.warn('Erreur chargement locale :', e);
-        setSelectedLocaleSafely('fr-BE');
+      if (savedModel === 'android' || savedModel === 'vosk') {
+        selectedModelRef.current = savedModel as SpeechModel;
+        setSelectedModel(savedModel as SpeechModel);
       }
-    };
-
-    loadSelectedLocale();
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      screenFocusedRef.current = true;
-      navigatingRef.current = false;
-
-      const subStart = addSpeechRecognitionListener('start', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = true;
-        setIsListening(true);
-      });
-
-      const subEnd = addSpeechRecognitionListener('end', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = false;
-        setIsListening(false);
-
-        if (screenFocusedRef.current && !navigatingRef.current) {
-          restartVoiceNavigationRef.current();
-        }
-      });
-
-      const subError = addSpeechRecognitionListener('error', () => {
-        if (!screenFocusedRef.current) return;
-        recognitionActiveRef.current = false;
-        setIsListening(false);
-
-        if (!screenFocusedRef.current || navigatingRef.current) return;
-        restartVoiceNavigationRef.current();
-      });
-
-      const subResult = addSpeechRecognitionListener('result', (event) => {
-        if (!screenFocusedRef.current) return;
-        if (navigatingRef.current) return;
-
-        const transcript =
-          event.results?.find((r: any) => r?.transcript?.trim())?.transcript?.trim() ??
-          event.results?.[0]?.transcript?.trim() ??
-          '';
-
-        if (!transcript) return;
-
-        setRecognizedCommand(transcript);
-        executeVoiceCommandRef.current(transcript);
-      });
-
-      startVoiceNavigation();
-
-      return () => {
-        subStart.remove();
-        subEnd.remove();
-        subError.remove();
-        subResult.remove();
-
-        screenFocusedRef.current = false;
-        recognitionActiveRef.current = false;
-        restartingRef.current = false;
-
-        try {
-          ExpoSpeechRecognitionModule.abort();
-        } catch {}
-
-        try {
-          ExpoSpeechRecognitionModule.stop();
-        } catch {}
-
-        Speech.stop();
-        stopRecognitionNow();
-      };
-    }, [startVoiceNavigation, stopRecognitionNow])
-  );
+      if (savedLocale === 'fr-BE' || savedLocale === 'fr-FR' ||
+          savedLocale === 'fr-CA' || savedLocale === 'fr-CH') {
+        setSelectedLocaleSafely(savedLocale as SpeechLocale);
+      }
+      if (savedCommands) {
+        commandStoreRef.current = JSON.parse(savedCommands);
+      }
+    }).catch(() => {});
+  }, []));
 
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
       return;
     }
-
     const dish = getCurrentDish();
     if (!dish) return;
-
     Speech.stop();
     Speech.speak(dish.title, {
       language: selectedLocaleRef.current,
@@ -431,11 +228,8 @@ export default function HomeScreen() {
   }, [currentIndex, selectedLocale]);
 
   useEffect(() => {
-    return () => {
-      Speech.stop();
-      stopRecognitionNow();
-    };
-  }, [stopRecognitionNow]);
+    return () => { stop(); };
+  }, [stop]);
 
   return (
     <View style={[commonStyles.screenFull, commonStyles.homeScreenBackground]}>
@@ -460,9 +254,7 @@ export default function HomeScreen() {
             decelerationRate="fast"
             bounces={false}
             disableIntervalMomentum
-            contentContainerStyle={{
-              paddingHorizontal: SIDE_PADDING,
-            }}
+            contentContainerStyle={{ paddingHorizontal: SIDE_PADDING }}
             ItemSeparatorComponent={() => <View style={{ width: SPACING }} />}
             getItemLayout={(_, index) => ({
               length: ITEM_FULL_SIZE,
@@ -507,14 +299,8 @@ export default function HomeScreen() {
             onPress={() => {
               const dish = getCurrentDish();
               if (!dish) return;
-
-              Speech.stop();
-              stopRecognitionNow();
-
-              router.push({
-                pathname: '/recipe',
-                params: { id: dish.id },
-              });
+              stop();
+              router.push({ pathname: '/recipe', params: { id: dish.id } });
             }}
           >
             <Text style={commonStyles.homeLabelText}>
@@ -522,15 +308,17 @@ export default function HomeScreen() {
             </Text>
           </Pressable>
 
-          <View style={commonStyles.homeInfoTextRow}>
-            <Text style={commonStyles.homeInfoText}>
-              Variante vocale : {selectedLocale}
-            </Text>
-          </View>
+          {selectedModel === 'android' && (
+            <View style={commonStyles.homeInfoTextRow}>
+              <Text style={commonStyles.homeInfoText}>
+                Variante vocale : {selectedLocale}
+              </Text>
+            </View>
+          )}
 
           <View style={commonStyles.homeInfoTextSmallRow}>
             <Text style={commonStyles.homeInfoText}>
-              Statut micro : {isListening ? 'écoute active' : 'relance...'}
+              Statut micro : {getMicStatus(isListening, selectedModel, vosk.status)} | {selectedModel}
             </Text>
           </View>
 
