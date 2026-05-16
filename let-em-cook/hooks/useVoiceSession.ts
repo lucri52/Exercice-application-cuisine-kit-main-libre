@@ -6,7 +6,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useRef } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { useVoiceNavigation } from './useVoiceNavigation';
 import { getVoskStatus, useVoskModel, whenVoskReady } from './useVoskModel';
 
@@ -105,13 +105,7 @@ export function useVoiceSession({
         if (navigatingRef.current) return;
 
         const granted = await ensurePermission();
-        if (!granted) {
-          Alert.alert(
-            'Permission refusée',
-            "L'accès au microphone est nécessaire pour utiliser la navigation vocale.",
-          );
-          return;
-        }
+        if (!granted) return;
 
         if (!screenFocusedRef.current) return;
         if (sessionId != null && sessionId !== voiceSessionRef.current) return;
