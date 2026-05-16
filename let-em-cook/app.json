@@ -7,11 +7,13 @@
     "scheme": "letemcook",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "icon": "./assets/images/logo/letemcook.png",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
+        "foregroundImage": "./assets/images/logo/letemcook.png",
         "backgroundColor": "#E6F4FE"
       },
       "edgeToEdgeEnabled": true,
