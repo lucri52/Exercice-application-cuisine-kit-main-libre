@@ -150,8 +150,19 @@ export default function HomeScreen() {
       const nextCommands = [...homeCmds.next, ...(store['home_next'] ?? [])].map(normalizeText);
       const previousCommands = [...homeCmds.previous, ...(store['home_previous'] ?? [])].map(normalizeText);
       const selectCommands = [...homeCmds.open, ...(store['home_select'] ?? [])].map(normalizeText);
-      const settingsCommands = [...homeCmds.settings].map(normalizeText);
+      const settingsCommands = [...homeCmds.settings, ...(store['home_settings'] ?? [])].map(normalizeText);
+      const helpCommands = [...homeCmds.help, ...(store['home_help'] ?? [])].map(normalizeText);
+      const closeHelpCommands = [...homeCmds.close_help, ...(store['home_close_help'] ?? [])].map(normalizeText);
 
+      if (includesAny(text, closeHelpCommands)) {
+        setHelpVisible(false);
+        return;
+      }
+      if (includesAny(text, helpCommands)) {
+        if (isDuplicateCommand('help')) return;
+        setHelpVisible(true);
+        return;
+      }
       if (includesAny(text, nextCommands)) {
         if (isDuplicateCommand('next')) return;
         goToNextRecipe();

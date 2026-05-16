@@ -773,6 +773,9 @@ export const commonStyles = StyleSheet.create({
   },
 
   settingsCommandWordChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 999,

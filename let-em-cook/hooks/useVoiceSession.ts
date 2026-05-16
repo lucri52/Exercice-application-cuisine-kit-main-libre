@@ -6,7 +6,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { useVoiceNavigation } from './useVoiceNavigation';
 import { getVoskStatus, useVoskModel, whenVoskReady } from './useVoskModel';
 
@@ -47,6 +47,7 @@ export function useVoiceSession({
   const voskRunningRef = useRef(false);
   const voskStartRef = useRef<() => void>(() => {});
   const androidSubsRef = useRef<{ remove: () => void }[]>([]);
+  const suspendedRef = useRef(false);
 
   useEffect(() => {
     onResultRef.current = onResult;
@@ -81,6 +82,7 @@ export function useVoiceSession({
       addSpeechRecognitionListener('result', (event) => {
         if (!screenFocusedRef.current) return;
         if (navigatingRef.current) return;
+        if (suspendedRef.current) return;
         const transcript =
           event.results
             ?.find((r: any) => r?.transcript?.trim())
@@ -185,7 +187,7 @@ export function useVoiceSession({
     v.start(
       (text: string) => {
         const trimmed = text.trim();
-        if (screenFocusedRef.current && !navigatingRef.current && trimmed) {
+        if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current && trimmed) {
           onResultRef.current(trimmed);
         }
       },
@@ -193,18 +195,26 @@ export function useVoiceSession({
         voskRunningRef.current = false;
         setIsListening(false);
         const trimmed = text.trim();
-        if (screenFocusedRef.current && !navigatingRef.current && trimmed) {
+        if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current && trimmed) {
           onResultRef.current(trimmed);
         }
-        if (screenFocusedRef.current && !navigatingRef.current) {
-          setTimeout(() => voskStartRef.current(), 300);
+        if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current) {
+          setTimeout(() => {
+            if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current) {
+              voskStartRef.current();
+            }
+          }, 300);
         }
       },
       () => {
         voskRunningRef.current = false;
         setIsListening(false);
-        if (screenFocusedRef.current && !navigatingRef.current) {
-          setTimeout(() => voskStartRef.current(), 300);
+        if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current) {
+          setTimeout(() => {
+            if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current) {
+              voskStartRef.current();
+            }
+          }, 300);
         }
       },
     );
@@ -299,6 +309,37 @@ export function useVoiceSession({
       };
     }, [startAndroidNavigation, startVoskListening, setupAndroid, teardownAndroid]),
   );
+
+  // ── AppState: restart recognition after sleep/wake ────────────────
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        suspendedRef.current = true;
+        return;
+      }
+
+      if (nextState !== 'active') return;
+      suspendedRef.current = false;
+      if (!screenFocusedRef.current || navigatingRef.current) return;
+
+      if (modelRef.current === 'vosk') {
+        setTimeout(() => {
+          if (screenFocusedRef.current && !navigatingRef.current && !suspendedRef.current && !voskRunningRef.current) {
+            voskStartRef.current();
+          }
+        }, 700);
+      } else {
+        if (!recognitionActiveRef.current && !restartingRef.current) {
+          teardownAndroid();
+          setupAndroid();
+          const sessionId = voiceSessionRef.current;
+          setTimeout(() => startAndroidNavigation(sessionId), 400);
+        }
+      }
+    });
+    return () => subscription.remove();
+  }, [startAndroidNavigation, setupAndroid, teardownAndroid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Stop ──────────────────────────────────────────────────────────
 

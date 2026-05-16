@@ -1,10 +1,10 @@
+import voiceCommands from '@/assets/data/commands.json';
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
 import RecipeNotFound from '@/components/RecipeNotFound';
 import StepCard from '@/components/StepCard';
 import StepModal from '@/components/StepModal';
 import VoiceStatus from '@/components/VoiceStatus';
-import voiceCommands from '@/assets/data/commands.json';
 import { LOCALE_KEY, MODEL_KEY, STEP_KEY_PREFIX, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
 import { useVoiceSession } from '@/hooks/useVoiceSession';
@@ -43,6 +43,29 @@ const SIDE_PADDING = (width - CARD_WIDTH) / 2;
 const ITEM_FULL_SIZE = CARD_WIDTH + CARD_SPACING;
 const FINISH_REDIRECT_DELAY = 7000;
 
+const FRENCH_NUMBERS: Record<string, number> = {
+  'un': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5,
+  'six': 6, 'sept': 7, 'huit': 8, 'neuf': 9, 'dix': 10,
+  'onze': 11, 'douze': 12, 'treize': 13, 'quatorze': 14, 'quinze': 15,
+  'seize': 16, 'dix sept': 17, 'dix huit': 18, 'dix neuf': 19,
+  'vingt': 20, 'vingt et un': 21, 'vingt deux': 22, 'vingt trois': 23,
+  'vingt quatre': 24, 'vingt cinq': 25, 'vingt six': 26, 'vingt sept': 27,
+  'vingt huit': 28, 'vingt neuf': 29, 'trente': 30,
+};
+
+// Returns 1-based step number from "étape N" utterances, or null if no match.
+function parseGotoStep(text: string): number | null {
+  const prefixes = ['etape', 'aller a l etape', 'aller etape', 'va a l etape', 'va etape', 'retour a l etape', 'retour etape'];
+  for (const prefix of prefixes) {
+    const digitMatch = text.match(new RegExp(`${prefix}\\s+(\\d+)`));
+    if (digitMatch) return parseInt(digitMatch[1], 10);
+    for (const [word, num] of Object.entries(FRENCH_NUMBERS)) {
+      if (text === `${prefix} ${word}` || text.startsWith(`${prefix} ${word} `)) return num;
+    }
+  }
+  return null;
+}
+
 type ModalType = 'ingredients' | 'utensils' | 'help' | null;
 type StoredVoiceCommands = Record<string, string[]>;
 
@@ -62,6 +85,7 @@ export default function RecipeStepsScreen() {
   const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appStateRef = useRef(AppState.currentState);
   const shouldResumeOnFocusRef = useRef(false);
+  const resumeSpeechRef = useRef<() => void>(() => {});
 
   const shouldIgnoreCommand = useCommandDebounce(400);
 
@@ -102,7 +126,7 @@ export default function RecipeStepsScreen() {
       {
         type: 'intro',
         text:
-          'Vous allez suivre la recette. Veuillez dire étape suivante ou étape précédente pour avancer.',
+          'Vous allez suivre la recette.',
       },
       ...dish.steps.map((step) => ({
         type: 'step' as const,
@@ -275,6 +299,10 @@ export default function RecipeStepsScreen() {
     }
   }, [cards, clearRedirectTimeout, speakText]);
 
+  useEffect(() => {
+    resumeSpeechRef.current = resumeCurrentCardSpeech;
+  }, [resumeCurrentCardSpeech]);
+
   const closeModalAndResumeStep = useCallback(() => {
     setModalType(null);
     setLastAction('Fermeture de la fenêtre');
@@ -362,14 +390,17 @@ export default function RecipeStepsScreen() {
       const n = normalizeText;
 
       const closeCommands = stepsCmds.close.map(n);
+      const closeIngredientsCommands = [...stepsCmds.close_ingredients, ...(store['steps_close_ingredients'] ?? [])].map(n);
+      const closeUtensilsCommands = [...stepsCmds.close_utensils, ...(store['steps_close_utensils'] ?? [])].map(n);
+      const closeHelpCommands = [...stepsCmds.close_help, ...(store['steps_close_help'] ?? [])].map(n);
       const repeatCommands = [...stepsCmds.repeat, ...(store['steps_repeat'] ?? [])].map(n);
       const ingredientCommands = [...stepsCmds.ingredients, ...(store['steps_ingredients'] ?? [])].map(n);
       const utensilCommands = [...stepsCmds.utensils, ...(store['steps_utensils'] ?? [])].map(n);
       const helpCommands = [...stepsCmds.help, ...(store['steps_help'] ?? [])].map(n);
       const previousCommands = [...stepsCmds.previous, ...(store['steps_previous'] ?? [])].map(n);
       const nextCommands = [...stepsCmds.next, ...(store['steps_next'] ?? [])].map(n);
-      const homeCommands = stepsCmds.home.map(n);
-      const settingsCommands = voiceCommands.recipe.settings.map(n);
+      const homeCommands = [...stepsCmds.home, ...(store['steps_home'] ?? [])].map(n);
+      const settingsCommands = [...stepsCmds.settings, ...(store['steps_settings'] ?? [])].map(n);
 
       const finishCommands = [
         'terminer', 'termine', 'fin de recette', 'aller a la fin',
@@ -386,13 +417,18 @@ export default function RecipeStepsScreen() {
       const containsOneOf = (commands: string[]) =>
         commands.some((command) => text.includes(normalizeText(command)));
 
-      // Close any open modal
-      if (containsOneOf(closeCommands)) {
-        if (modalTypeRef.current !== null) {
-          if (shouldIgnoreCommand(`close-modal-${currentIndex}`)) return;
-          setLastAction("Fermeture de la fenetre");
-          closeModalAndResumeStep();
-        }
+      // Close modal — specific commands only work for their matching modal type
+      const modal = modalTypeRef.current;
+      const specificClose =
+        (modal === 'ingredients' && containsOneOf(closeIngredientsCommands)) ||
+        (modal === 'utensils'    && containsOneOf(closeUtensilsCommands))    ||
+        (modal === 'help'        && containsOneOf(closeHelpCommands));
+      const genericClose = modal !== null && containsOneOf(closeCommands);
+
+      if (specificClose || genericClose) {
+        if (shouldIgnoreCommand(`close-modal-${currentIndex}`)) return;
+        setLastAction("Fermeture de la fenetre");
+        closeModalAndResumeStep();
         return;
       }
 
@@ -450,6 +486,17 @@ export default function RecipeStepsScreen() {
       ) {
         if (shouldIgnoreCommand(`next-${currentIndex}`)) return;
         goToNextCard();
+        return;
+      }
+
+      const gotoStep = parseGotoStep(text);
+      if (gotoStep !== null) {
+        // cards = [intro, step1, step2, ..., finish] → step N is at index N
+        if (gotoStep >= 1 && gotoStep < cards.length - 1) {
+          if (shouldIgnoreCommand(`goto-${gotoStep}`)) return;
+          setLastAction(`Étape ${gotoStep}`);
+          scrollToCard(gotoStep);
+        }
         return;
       }
 
@@ -554,7 +601,9 @@ export default function RecipeStepsScreen() {
         (previousState === 'background' || previousState === 'inactive') &&
         nextState === 'active'
       ) {
-        shouldResumeOnFocusRef.current = true;
+        // useFocusEffect ne se retrigge pas au réveil (l'écran reste focus)
+        // → on relance le TTS directement ici
+        setTimeout(() => resumeSpeechRef.current(), 800);
       }
 
       appStateRef.current = nextState;

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSyncExternalStore } from 'react';
-import vosk from 'react-native-vosk';
+import * as vosk from 'react-native-vosk';
 import { unzip } from 'react-native-zip-archive';
 import { ModelInfo, ModelStatus, SpeechModel } from '../types/speech';
 

@@ -113,11 +113,13 @@ export default function RecipeScreen() {
       const store = commandStoreRef.current;
       const recipeCmds = voiceCommands.recipe;
 
-      const downCommands = [...recipeCmds.down].map(normalizeText);
-      const upCommands = [...recipeCmds.up].map(normalizeText);
-      const stepsCommands = [...recipeCmds.steps, ...(store['recipe_select'] ?? [])].map(normalizeText);
-      const settingsCommands = [...recipeCmds.settings].map(normalizeText);
-      const backHomeCommands = [...recipeCmds.home].map(normalizeText);
+      const downCommands = [...recipeCmds.down, ...(store['recipe_down'] ?? [])].map(normalizeText);
+      const upCommands = [...recipeCmds.up, ...(store['recipe_up'] ?? [])].map(normalizeText);
+      const stepsCommands = [...recipeCmds.steps, ...(store['recipe_steps'] ?? [])].map(normalizeText);
+      const settingsCommands = [...recipeCmds.settings, ...(store['recipe_settings'] ?? [])].map(normalizeText);
+      const backHomeCommands = [...recipeCmds.home, ...(store['recipe_home'] ?? [])].map(normalizeText);
+      const helpCommands = [...recipeCmds.help, ...(store['recipe_help'] ?? [])].map(normalizeText);
+      const closeHelpCommands = [...recipeCmds.close_help, ...(store['recipe_close_help'] ?? [])].map(normalizeText);
 
       const containsMatch = (commands: string[]) =>
         commands.some((cmd) => text.includes(cmd));
@@ -147,6 +149,15 @@ export default function RecipeScreen() {
       if (exactMatch(backHomeCommands)) {
         if (isDuplicateCommand('home')) return;
         goHome();
+        return;
+      }
+      if (exactMatch(closeHelpCommands)) {
+        setHelpVisible(false);
+        return;
+      }
+      if (exactMatch(helpCommands)) {
+        if (isDuplicateCommand('help')) return;
+        setHelpVisible(true);
         return;
       }
       setLastAction(`Commande inconnue: ${rawText}`);

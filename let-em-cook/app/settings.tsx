@@ -68,10 +68,17 @@ const commandConfigs: VoiceCommandConfig[] = [
   { id: 'home_next', label: 'Recette suivante', screen: 'home' },
   { id: 'home_previous', label: 'Recette précédente', screen: 'home' },
   { id: 'home_select', label: 'Sélectionner recette', screen: 'home' },
+  { id: 'home_settings', label: 'Paramètre', screen: 'home' },
+  { id: 'home_help', label: 'Ouvrir aide', screen: 'home' },
+  { id: 'home_close_help', label: 'Fermer l\'aide', screen: 'home' },
 
-  { id: 'recipe_next', label: 'Recette suivante', screen: 'recipe' },
-  { id: 'recipe_previous', label: 'Recette précédente', screen: 'recipe' },
-  { id: 'recipe_select', label: 'Ouvrir recette', screen: 'recipe' },
+  { id: 'recipe_down', label: 'Scroller vers le bas', screen: 'recipe' },
+  { id: 'recipe_up', label: 'Scroller vers le haut', screen: 'recipe' },
+  { id: 'recipe_steps', label: 'Lancer les étapes', screen: 'recipe' },
+  { id: 'recipe_settings', label: 'Paramètre', screen: 'recipe' },
+  { id: 'recipe_home', label: 'Accueil', screen: 'recipe' },
+  { id: 'recipe_help', label: 'Ouvrir aide', screen: 'recipe' },
+  { id: 'recipe_close_help', label: 'Fermer l\'aide', screen: 'recipe' },
 
   { id: 'steps_next', label: 'Étape suivante', screen: 'recipe-steps' },
   { id: 'steps_previous', label: 'Étape précédente', screen: 'recipe-steps' },
@@ -79,6 +86,11 @@ const commandConfigs: VoiceCommandConfig[] = [
   { id: 'steps_ingredients', label: 'Ouvrir ingrédients', screen: 'recipe-steps' },
   { id: 'steps_utensils', label: 'Ouvrir ustensiles', screen: 'recipe-steps' },
   { id: 'steps_help', label: 'Ouvrir aide', screen: 'recipe-steps' },
+  { id: 'steps_close_ingredients', label: 'Fermer ingrédients', screen: 'recipe-steps' },
+  { id: 'steps_close_utensils', label: 'Fermer ustensiles', screen: 'recipe-steps' },
+  { id: 'steps_close_help', label: 'Fermer aide', screen: 'recipe-steps' },
+  { id: 'steps_home', label: 'Accueil', screen: 'recipe-steps' },
+  { id: 'steps_settings', label: 'Paramètre', screen: 'recipe-steps' },
 ];
 
 const InfoRow = ({ label, value }: { label: string; value: string }) => (
@@ -206,6 +218,13 @@ export default function SettingsScreen() {
   const saveCommandStore = async (nextStore: StoredVoiceCommands) => {
     setCommandStore(nextStore);
     await AsyncStorage.setItem(VOICE_COMMANDS_KEY, JSON.stringify(nextStore));
+  };
+
+  const deleteCustomWord = async (commandId: string, word: string) => {
+    const current = commandStore[commandId] ?? [];
+    const updated = current.filter((w) => w !== word);
+    const nextStore = { ...commandStore, [commandId]: updated };
+    await saveCommandStore(nextStore);
   };
 
   const resolveSupportedLocale = async (locale: SpeechLocale): Promise<SpeechLocale> => locale;
@@ -863,6 +882,12 @@ export default function SettingsScreen() {
                               >
                                 {word}
                               </Text>
+                              <Pressable
+                                onPress={() => deleteCustomWord(config.id, word)}
+                                hitSlop={8}
+                              >
+                                <Ionicons name="close" size={14} color="#888" />
+                              </Pressable>
                             </View>
                           ))}
                         </View>
