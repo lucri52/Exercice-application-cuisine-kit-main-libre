@@ -1,0 +1,33 @@
+{
+  "home": {
+    "next": ["recette suivante", "plat suivant", "suivante", "suivant", "apres", "next"],
+    "previous": ["recette precedente", "plat precedent", "precedente", "precedent", "avant", "back"],
+    "open": ["ouvre cette recette", "ouvrir cette recette", "choisir cette recette", "selectionner cette recette", "on mange quoi", "c'est parti", "go"],
+    "settings": ["ouvre les parametres", "ouvrir les parametres", "parametres", "reglages", "options"],
+    "help": ["aide", "ouvre l'aide", "ouvrir l'aide", "affiche l'aide", "montre l'aide", "commandes", "commandes vocales"],
+    "close_help": ["ferme l'aide", "fermer l'aide", "fermer aide", "fermer les aides"]
+  },
+  "recipe": {
+    "down": ["vers le bas", "descendre", "descends", "defile vers le bas", "scroll vers le bas"],
+    "up": ["vers le haut", "monter", "monte", "defile vers le haut", "scroll vers le haut"],
+    "steps": ["commencer les etapes", "commence les etapes", "demarrer les etapes", "demarre les etapes", "lancer les etapes", "lance les etapes", "ouvre les etapes", "ouvrir les etapes", "start"],
+    "settings": ["ouvre les parametres", "ouvrir les parametres", "ouvre parametres", "ouvrir parametres", "parametres", "reglages", "options"],
+    "home": ["menu principal", "retour menu principal", "retour accueil", "retour a l accueil", "aller a l accueil", "ouvre l accueil", "ouvrir l accueil", "back accueil"],
+    "help": ["aide", "ouvre l'aide", "ouvrir l'aide", "affiche l'aide", "montre l'aide", "commandes", "commandes vocales"],
+    "close_help": ["ferme l'aide", "fermer l'aide", "fermer aide", "fermer les aides"]
+  },
+  "recipe-steps": {
+    "next": ["etape suivante", "suivante", "suivant", "apres", "etape apres", "next"],
+    "previous": ["etape precedente", "precedente", "precedent", "avant", "etape avant", "back"],
+    "repeat": ["repeter", "redit", "recommence l'etape", "encore", "repetition", "dis le encore", "repete"],
+    "ingredients": ["ingredient", "ingredients", "ouvre les ingredient", "ouvre les ingredients", "ouvrir les ingredient", "ouvrir les ingredients", "montre les ingredient", "montre les ingredients", "affiche les ingredient", "affiche les ingredients", "liste des ingredients"],
+    "utensils": ["ustensile", "ustensiles", "ouvre les ustensile", "ouvre les ustensiles", "ouvrir les ustensile", "ouvrir les ustensiles", "montre les ustensile", "montre les ustensiles", "affiche les ustensile", "affiche les ustensiles", "liste des ustensiles"],
+    "help": ["aide", "ouvrir l'aide", "ouvre l'aide", "affiche l'aide", "montre l'aide", "qu'est ce que je peux dire", "commandes", "commandes vocales"],
+    "close": ["fermer", "quitter", "ferme la fenetre", "fermer la fenetre", "close"],
+    "close_ingredients": ["ferme les ingredients", "fermer les ingredients"],
+    "close_utensils": ["ferme les ustensiles", "fermer les ustensiles"],
+    "close_help": ["ferme l'aide", "fermer l'aide", "fermer la fenêtre", "fermer aide", "fermer les aides"],
+    "home": ["menu principal", "retour menu principal", "accueil", "quitter la recette", "stop", "arreter la recette"],
+    "settings": ["ouvre les parametres", "ouvrir les parametres", "parametres", "reglages", "options"]
+  }
+}

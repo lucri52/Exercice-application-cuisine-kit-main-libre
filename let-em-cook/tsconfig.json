@@ -1,0 +1,23 @@
+{
+  "extends": "./node_modules/expo/tsconfig.base.json",
+  "compilerOptions": {
+    "strict": true,
+    "ignoreDeprecations": "6.0",
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"],
+      "whisper.rn/realtime-transcription": [
+        "./node_modules/whisper.rn/src/realtime-transcription/index"
+      ],
+      "whisper.rn/realtime-transcription/adapters": [
+        "./node_modules/whisper.rn/src/realtime-transcription/adapters/AudioPcmStreamAdapter"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ]
+}

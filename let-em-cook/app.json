@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "let-em-cook",
+    "slug": "let-em-cook",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "letemcook",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "icon": "./assets/images/logo/letemcook.png",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/logo/letemcook.png",
+        "backgroundColor": "#E6F4FE"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "package": "com.lucasmonis.letemcook"
+    },
+    "web": {
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "@jamsch/expo-speech-recognition",
+        {
+          "microphonePermission": "Autoriser Let Em Cook à utiliser le microphone.",
+          "speechRecognitionPermission": "Autoriser Let Em Cook à utiliser la reconnaissance vocale.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      "expo-asset",
+      [
+        "react-native-vosk",
+        {
+          "models": []
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "0ab226e3-bfcd-42e8-a67b-335381ae3a2f"
+      }
+    }
+  }
+}
