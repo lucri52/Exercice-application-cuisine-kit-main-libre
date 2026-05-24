@@ -1,6 +1,7 @@
+import { colors, commonStyles } from '@/styles/common';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Image, ImageSourcePropType, StyleSheet, Text, View } from 'react-native';
+import { Image, ImageSourcePropType, Text, View } from 'react-native';
 
 type CardType = 'intro' | 'step' | 'finish';
 
@@ -13,57 +14,27 @@ type Props = {
   cardSpacing: number;
 };
 
+// Ce composant est utilisé pour afficher les cartes d'introduction, d'étape et de fin dans la navigation vocale.
+
 export default function StepCard({ type, text, stepNumber, dishImage, cardWidth, cardSpacing }: Props) {
   const isIntro = type === 'intro';
   const isFinish = type === 'finish';
 
   const title = isIntro ? 'Navigation vocale' : isFinish ? 'Recette terminée' : `Étape ${stepNumber}`;
 
+  // width et marginRight viennent des props — le reste des styles est dans commonStyles
   return (
-    <View style={[styles.card, { width: cardWidth, marginRight: cardSpacing }]}>
+    <View style={[commonStyles.stepCardBase, { width: cardWidth, marginRight: cardSpacing }]}>
       {isIntro && (
-        <Image source={dishImage} style={styles.heroImage} resizeMode="cover" />
+        <Image source={dishImage} style={commonStyles.stepCardHeroImage} resizeMode="cover" />
       )}
 
       {isFinish && (
-        <Ionicons name="checkmark-circle" size={64} color="#9BE27A" style={styles.finishIcon} />
+        <Ionicons name="checkmark-circle" size={64} color={colors.playGreen} style={commonStyles.stepCardFinishIcon} />
       )}
 
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.body}>{text}</Text>
+      <Text style={commonStyles.stepCardTitle}>{title}</Text>
+      <Text style={commonStyles.stepCardBody}>{text}</Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: '#F6EEE3',
-    borderRadius: 18,
-    padding: 24,
-    justifyContent: 'center',
-    minHeight: 360,
-  },
-  heroImage: {
-    width: '100%',
-    height: 180,
-    borderRadius: 12,
-    marginBottom: 20,
-  },
-  finishIcon: {
-    alignSelf: 'center',
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#3D2B1F',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  body: {
-    fontSize: 18,
-    color: '#4A382C',
-    lineHeight: 28,
-    textAlign: 'center',
-  },
-});

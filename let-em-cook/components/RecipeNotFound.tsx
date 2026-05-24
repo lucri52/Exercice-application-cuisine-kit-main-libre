@@ -5,6 +5,8 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+// Ce composant affiche un message d'erreur lorsque la recette demandée n'est pas trouvée. Il est utilisé dans le cas où l'ID de la recette ne correspond à aucune recette existante.
+
 export default function RecipeNotFound() {
   return (
     <View style={[commonStyles.screenFull, commonStyles.recipeScreenBackground]}>

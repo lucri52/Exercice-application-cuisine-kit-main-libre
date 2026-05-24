@@ -2,13 +2,13 @@ import voiceCommands from '@/assets/data/commands.json';
 import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
 import HelpModal from '@/components/HelpModal';
-import { commonStyles } from '@/styles/common';
 import { LOCALE_KEY, MODEL_KEY, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
 import { useVoiceSession } from '@/hooks/useVoiceSession';
 import { getCachedPreferredModel, useVoskModel } from '@/hooks/useVoskModel';
-import { SpeechLocale, SpeechModel } from '@/types/speech';
-import { normalizeText } from '@/utils/text';
+import { commonStyles } from '@/styles/common';
+import { SpeechLocale, SpeechModel, StoredVoiceCommands } from '@/types/speech';
+import { getMicStatus, normalizeText } from '@/utils/text';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { router } from 'expo-router';
@@ -30,19 +30,10 @@ const { width } = Dimensions.get('window');
 
 const CARD_WIDTH = 240;
 const SPACING = 16;
+// Centre la première et la dernière carte dans le viewport du carrousel
 const SIDE_PADDING = (width - CARD_WIDTH) / 2;
+// Taille logique d'un item pour le snap horizontal et getItemLayout
 const ITEM_FULL_SIZE = CARD_WIDTH + SPACING;
-
-type StoredVoiceCommands = Record<string, string[]>;
-
-function getMicStatus(isListening: boolean, model: SpeechModel, voskStatus: string) {
-  if (isListening) return 'écoute active';
-  if (model === 'vosk') {
-    if (voskStatus === 'loading') return 'chargement modèle...';
-    if (voskStatus === 'idle' || voskStatus === 'error') return 'modèle non chargé';
-  }
-  return 'relance...';
-}
 
 export default function HomeScreen() {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -56,7 +47,10 @@ export default function HomeScreen() {
   const vosk = useVoskModel();
 
   const flatListRef = useRef<FlatList>(null);
+  // évite de déclencher le TTS au premier rendu — on ne parle qu'après un swipe explicite
   const hasMountedRef = useRef(false);
+  // Refs "miroir" utilisées dans les callbacks vocaux pour éviter
+  // les closures périmées sur l'index courant, la locale et le modèle.
   const currentIndexRef = useRef(0);
   const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
   const selectedModelRef = useRef<SpeechModel>(getCachedPreferredModel());
@@ -68,7 +62,8 @@ export default function HomeScreen() {
     modelRef: selectedModelRef,
     model: selectedModel,
     onResult: useCallback((text: string) => onResultRef.current(text), []),
-    interimResults: true,
+    interimResults: true, // Les résultats partiels réduisent la latence perçue lors des commandes vocales
+
   });
 
   const setCurrentIndexSafely = (index: number) => {
@@ -82,6 +77,7 @@ export default function HomeScreen() {
     setSelectedLocale(locale);
   };
 
+  // lit via le ref et non via l'état — garantit la valeur courante dans les callbacks vocaux
   const getCurrentDish = () => dishes[currentIndexRef.current];
   const displayedDish = getCurrentDish();
 
@@ -91,6 +87,7 @@ export default function HomeScreen() {
   const scrollToRecipe = (index: number) => {
     const safeIndex = Math.max(0, Math.min(index, dishes.length - 1));
     setCurrentIndexSafely(safeIndex);
+    // Attend la frame suivante pour garantir que FlatList a finalisé son layout
     requestAnimationFrame(() => {
       flatListRef.current?.scrollToIndex({
         index: safeIndex,
@@ -124,7 +121,14 @@ export default function HomeScreen() {
     const dish = getCurrentDish();
     if (!dish || navigatingRef.current) return;
     setLastAction(`Ouverture : ${dish.title}`);
+
+    // Verrouille temporairement la navigation pour éviter les doubles push
+    // si plusieurs résultats ASR arrivent à la suite.
+
     navigatingRef.current = true;
+    
+    // Coupe l'écoute avant de quitter l'écran courant
+
     stop();
     router.push({ pathname: '/recipe', params: { id: dish.id } });
     setTimeout(() => { navigatingRef.current = false; }, 1000);
@@ -147,6 +151,7 @@ export default function HomeScreen() {
       const store = commandStoreRef.current;
       const homeCmds = voiceCommands.home;
 
+      // Fusionne les commandes par défaut avec les variantes ajoutées par l'utilisateur
       const nextCommands = [...homeCmds.next, ...(store['home_next'] ?? [])].map(normalizeText);
       const previousCommands = [...homeCmds.previous, ...(store['home_previous'] ?? [])].map(normalizeText);
       const selectCommands = [...homeCmds.open, ...(store['home_select'] ?? [])].map(normalizeText);
@@ -187,6 +192,9 @@ export default function HomeScreen() {
     },
     [],
   );
+  // Priorité aux commandes d'aide pour permettre l'ouverture/fermeture
+  // de la modale même si d'autres mots-clés sont présents dans la phrase.
+
 
   useEffect(() => {
     onResultRef.current = (transcript: string) => {
@@ -203,6 +211,8 @@ export default function HomeScreen() {
     setCurrentIndexSafely(index);
   };
 
+  // Recharge les préférences à chaque retour sur l'écran d'accueil
+  // pour refléter immédiatement les changements faits dans Settings.
   useFocusEffect(useCallback(() => {
     AsyncStorage.multiGet([MODEL_KEY, LOCALE_KEY, VOICE_COMMANDS_KEY]).then((results) => {
       const savedModel = results[0][1];
@@ -223,6 +233,7 @@ export default function HomeScreen() {
     }).catch(() => {});
   }, []));
 
+  // lit le titre de la recette via TTS après chaque swipe ou changement de locale
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -230,6 +241,9 @@ export default function HomeScreen() {
     }
     const dish = getCurrentDish();
     if (!dish) return;
+
+    // Stoppe toute lecture précédente avant d'annoncer le nouveau titre
+
     Speech.stop();
     Speech.speak(dish.title, {
       language: selectedLocaleRef.current,
@@ -274,6 +288,8 @@ export default function HomeScreen() {
             })}
             onMomentumScrollEnd={handleMomentumScrollEnd}
             onScrollToIndexFailed={(info) => {
+              // FlatList n'a pas encore mesuré l'élément demandé :
+              // on réessaie après un léger délai.
               setTimeout(() => {
                 flatListRef.current?.scrollToIndex({
                   index: info.index,
@@ -320,34 +336,34 @@ export default function HomeScreen() {
           </Pressable>
 
           {selectedModel === 'android' && (
-            <View style={commonStyles.homeInfoTextRow}>
-              <Text style={commonStyles.homeInfoText}>
+            <View style={commonStyles.voiceInfoRow}>
+              <Text style={commonStyles.voiceInfoLabel}>
                 Variante vocale : {selectedLocale}
               </Text>
             </View>
           )}
 
-          <View style={commonStyles.homeInfoTextSmallRow}>
-            <Text style={commonStyles.homeInfoText}>
+          <View style={commonStyles.voiceInfoSmallRow}>
+            <Text style={commonStyles.voiceInfoLabel}>
               Statut micro : {getMicStatus(isListening, selectedModel, vosk.status)} | {selectedModel}
             </Text>
           </View>
 
-          <View style={commonStyles.homeHelpButtonWrapper}>
+          <View style={commonStyles.helpButtonWrapper}>
             <Pressable
               onPress={() => setHelpVisible(true)}
               style={commonStyles.homeHelpButton}
             >
-              <Text style={commonStyles.homeHelpButtonText}>Aide</Text>
+              <Text style={commonStyles.helpButtonText}>Aide</Text>
             </Pressable>
           </View>
 
           {recognizedCommand ? (
-            <View style={commonStyles.homeRecognizedWrapper}>
-              <Text style={commonStyles.homeRecognizedText}>
+            <View style={commonStyles.recognizedWrapper}>
+              <Text style={commonStyles.recognizedText}>
                 Entendu : {recognizedCommand}
               </Text>
-              <Text style={commonStyles.homeActionText}>
+              <Text style={commonStyles.actionText}>
                 Action : {lastAction || 'Aucune'}
               </Text>
             </View>

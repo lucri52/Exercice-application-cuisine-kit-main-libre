@@ -1,4 +1,3 @@
-// @/styles/common.ts
 import { StyleSheet } from 'react-native';
 
 export const colors = {
@@ -27,12 +26,20 @@ export const colors = {
   settingsMuted: '#8C7B6B',
   settingsPressed: '#3B82F6',
 
-  headerBg: "#9A8C98",
+  // Header
+  headerBg: '#9A8C98',
   headerIcon: '#3D2B1F',
+
+  // Shared
+  mutedBrown: '#5C4033',
+  helpButtonBg: '#E9DCCF',
+  helpModalBg: '#FFF8F2',
+  stepsDotInactiveColor: '#CBBEAF',
+  stepModalCloseButtonBg: '#E6DED2',
 };
 
 export const commonStyles = StyleSheet.create({
-  // GÉNÉRIQUES
+  // GENERIQUES
   screenFull: {
     flex: 1,
   },
@@ -66,9 +73,6 @@ export const commonStyles = StyleSheet.create({
   carouselCardWrapper: {
     width: 240,
     marginRight: 16,
-  },
-  carouselLastCardWrapper: {
-    marginRight: 0,
   },
   carouselImage: {
     width: 240,
@@ -107,6 +111,12 @@ export const commonStyles = StyleSheet.create({
     fontSize: 18,
     textAlign: 'center',
     fontWeight: '500',
+  },
+  homeHelpButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.helpButtonBg,
   },
 
   // RECIPE / recipe.tsx
@@ -181,8 +191,17 @@ export const commonStyles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 16,
   },
+  recipeHelpButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.helpButtonBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
 
-   // SETTINGS / settings.tsx
+  // SETTINGS / settings.tsx
   settingsScreenBackground: {
     backgroundColor: colors.settingsBg,
   },
@@ -273,7 +292,127 @@ export const commonStyles = StyleSheet.create({
     fontWeight: '600',
     color: colors.settingsText,
   },
+  settingsScroll: {
+    flex: 1,
+  },
+  settingsScrollContent: {
+    paddingBottom: 120,
+  },
+  settingsSection: {
+    marginBottom: 24,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: '#FDF7F0',
+    borderWidth: 1,
+    borderColor: '#E1D2C3',
+  },
+  settingsSectionTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.recipeTitle,
+    marginBottom: 8,
+  },
+  settingsDebugBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#FFF9F3',
+    borderWidth: 1,
+    borderColor: '#E1D2C3',
+  },
+  settingsCommandScreenChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D3BDA6',
+    marginRight: 8,
+    backgroundColor: colors.white,
+  },
+  settingsCommandScreenChipActive: {
+    backgroundColor: '#C87A3A',
+    borderColor: '#C87A3A',
+  },
+  settingsCommandScreenChipText: {
+    fontSize: 13,
+    color: colors.recipeTitle,
+    fontWeight: '500',
+  },
+  settingsCommandScreenChipTextActive: {
+    color: colors.white,
+  },
+  settingsCommandScreensScroll: {
+    marginTop: 12,
+  },
+  settingsCommandsListContainer: {
+    marginTop: 14,
+  },
+  settingsCommandCard: {
+    marginBottom: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E1D2C3',
+  },
+  settingsCommandCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  settingsCommandCardBody: {
+    flex: 1,
+  },
+  settingsCommandTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.recipeTitle,
+  },
+  settingsCommandSubtitle: {
+    marginTop: 2,
+    fontSize: 12,
+    color: colors.settingsMuted,
+  },
+  settingsCommandAddButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#C87A3A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  settingsCommandWordsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 8,
+    gap: 6,
+  },
+  settingsCommandWordChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#F3E0CF',
+  },
+  settingsCommandWordChipText: {
+    fontSize: 12,
+    color: colors.recipeTitle,
+  },
+  modelHelperText: {
+    marginTop: 10,
+    fontSize: 13,
+    color: colors.settingsMuted,
+    lineHeight: 18,
+  },
+  modelHelperValue: {
+    fontWeight: '600',
+    color: colors.recipeTitle,
+  },
 
+  // HEADER
   headerContainer: {
     height: 64,
     paddingHorizontal: 20,
@@ -302,7 +441,6 @@ export const commonStyles = StyleSheet.create({
     width: 52,
     height: 52,
   },
-
   headerLogoButton: {
     width: 44,
     height: 44,
@@ -314,173 +452,287 @@ export const commonStyles = StyleSheet.create({
     height: 50,
   },
 
-  homeInfoTextRow: {
+  // SHARED — voice status (home + recipe)
+  voiceInfoRow: {
     marginTop: 10,
     alignItems: 'center',
   },
-
-  homeInfoTextSmallRow: {
+  voiceInfoSmallRow: {
     marginTop: 6,
     alignItems: 'center',
   },
-
-  homeInfoText: {
-    color: '#5C4033',
+  voiceInfoLabel: {
+    color: colors.mutedBrown,
     fontSize: 13,
   },
-
-  homeHelpButtonWrapper: {
+  helpButtonWrapper: {
     marginTop: 8,
     alignItems: 'center',
   },
-
-  homeHelpButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#E9DCCF',
-  },
-
-  homeHelpButtonText: {
-    color: '#5C4033',
+  helpButtonText: {
+    color: colors.mutedBrown,
     fontSize: 12,
     fontWeight: '600',
   },
-
-  homeRecognizedWrapper: {
+  recognizedWrapper: {
     marginTop: 12,
     alignItems: 'center',
     paddingHorizontal: 24,
   },
-
-  homeRecognizedText: {
-    color: '#5C4033',
+  recognizedText: {
+    color: colors.mutedBrown,
     fontSize: 14,
     textAlign: 'center',
   },
-
-  homeActionText: {
-    color: '#5C4033',
+  actionText: {
+    color: colors.mutedBrown,
     fontSize: 13,
     textAlign: 'center',
     marginTop: 4,
   },
 
-  homeHelpModalOverlay: {
+  // VOICESTATUS
+  voiceStatusText: {
+    color: colors.recipeCardBg,
+    fontSize: 13,
+  },
+  voiceStatusRecognizedText: {
+    color: colors.recipeCardBg,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  voiceStatusActionText: {
+    color: colors.recipeCardBg,
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+
+  // HELPMODAL
+  helpModalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.35)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
-
-  homeHelpModalCard: {
+  helpModalCard: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: '#FFF8F2',
+    backgroundColor: colors.helpModalBg,
     borderRadius: 20,
     padding: 20,
   },
-
-  homeHelpModalTitle: {
+  helpModalTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#5C4033',
+    color: colors.mutedBrown,
     marginBottom: 12,
     textAlign: 'center',
   },
-
-  homeHelpModalCommand: {
-    color: '#5C4033',
+  helpModalCommand: {
+    color: colors.mutedBrown,
     fontSize: 14,
     marginBottom: 8,
   },
-
-  homeHelpModalLastCommand: {
-    color: '#5C4033',
+  helpModalLastCommand: {
+    color: colors.mutedBrown,
     fontSize: 14,
     marginBottom: 16,
   },
-
-  homeHelpModalCloseButton: {
+  helpModalCloseButton: {
     alignSelf: 'center',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: '#E9DCCF',
+    backgroundColor: colors.helpButtonBg,
   },
-
-  homeHelpModalCloseText: {
-    color: '#5C4033',
+  helpModalCloseText: {
+    color: colors.mutedBrown,
     fontWeight: '600',
   },
 
+  // STEPMODAL
+  stepModalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  stepModalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  stepModalCenter: {
+    justifyContent: 'center',
+  },
+  stepModalCard: {
+    backgroundColor: colors.settingsCardBg,
+    borderRadius: 18,
+    padding: 20,
+  },
+  stepModalTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: colors.recipeTitle,
+    marginBottom: 16,
+  },
+  stepModalListScroll: {
+    maxHeight: 320,
+  },
+  stepModalActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 20,
+  },
+  stepModalCloseButton: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: colors.stepModalCloseButtonBg,
+  },
+  stepModalCloseText: {
+    color: colors.recipeTitle,
+    fontWeight: '600',
+  },
+  stepModalPlayButton: {
+    backgroundColor: colors.playGreen,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stepModalPlayText: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+
+  // RECIPE-STEPS / recipe-steps.tsx
+  stepsDotsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  stepsDot: {
+    height: 8,
+    borderRadius: 999,
+    marginHorizontal: 4,
+  },
+  stepsDotActive: {
+    width: 18,
+    backgroundColor: colors.recipeCardBg,
+  },
+  stepsDotInactive: {
+    width: 8,
+    backgroundColor: colors.stepsDotInactiveColor,
+  },
+  stepsActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    marginTop: 24,
+    flexWrap: 'wrap',
+  },
+  stepsActionButton: {
+    backgroundColor: colors.recipeCardBg,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+  },
+  stepsActionButtonText: {
+    color: colors.recipeTitle,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  stepsCounterText: {
+    marginTop: 16,
+    color: colors.recipeCardBg,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+
+  // STEPCARD
+  stepCardBase: {
+    backgroundColor: colors.recipeCardBg,
+    borderRadius: 18,
+    padding: 24,
+    justifyContent: 'center',
+    minHeight: 360,
+  },
+  stepCardHeroImage: {
+    width: '100%',
+    height: 180,
+    borderRadius: 12,
+    marginBottom: 20,
+  },
+  stepCardFinishIcon: {
+    alignSelf: 'center',
+    marginBottom: 16,
+  },
+  stepCardTitle: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: colors.recipeTitle,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  stepCardBody: {
+    fontSize: 18,
+    color: colors.recipeText,
+    lineHeight: 28,
+    textAlign: 'center',
+  },
+
+  // SETTINGS MODALS
   settingsSpeechModalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'center',
     padding: 24,
   },
-
-  // Carte principale de la modal de test Android speech
   settingsSpeechModalCard: {
-    backgroundColor: '#FFF8F2',
+    backgroundColor: colors.helpModalBg,
     borderRadius: 20,
     padding: 20,
     gap: 14,
   },
-
-  // Titre de la modal
   settingsSpeechModalTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#3D2B1F',
+    color: colors.recipeTitle,
   },
-
-  // Texte normal dans la modal
   settingsSpeechModalText: {
-    color: '#5C4033',
+    color: colors.mutedBrown,
     lineHeight: 22,
   },
-
-  // Ligne d’info dans la modal ("Variante demandée", etc.)
   settingsSpeechModalLine: {
-    color: '#5C4033',
+    color: colors.mutedBrown,
   },
-
-  // Valeur mise en évidence dans une ligne
   settingsSpeechModalLineValue: {
     fontWeight: '700',
   },
-
-  // Erreur dans la modal
   settingsSpeechModalErrorText: {
     color: '#B42318',
   },
-
-  // Container pour la question de confirmation
   settingsSpeechModalConfirmBlock: {
     gap: 12,
   },
-
-  // Ligne de texte "Mot reconnu : ..."
   settingsSpeechModalRecognizedLine: {
-    color: '#5C4033',
+    color: colors.mutedBrown,
   },
-
-  // "Est-ce correct ?"
   settingsSpeechModalConfirmLabel: {
-    color: '#5C4033',
+    color: colors.mutedBrown,
     fontWeight: '700',
   },
-
-  // Ligne de boutons Oui / Non
   settingsSpeechModalConfirmButtonsRow: {
     flexDirection: 'row',
     gap: 12,
   },
-
-  // Bouton "Oui"
   settingsSpeechModalYesButton: {
     flex: 1,
     backgroundColor: '#2E7D32',
@@ -488,8 +740,6 @@ export const commonStyles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
   },
-
-  // Bouton "Non"
   settingsSpeechModalNoButton: {
     flex: 1,
     backgroundColor: '#B42318',
@@ -497,309 +747,49 @@ export const commonStyles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
   },
-
-  // Texte des boutons "Oui" / "Non" / "Tester" / "Continuer" / "Quitter"
   settingsSpeechModalPrimaryButtonText: {
-    color: '#FFF',
+    color: colors.white,
     fontWeight: '700',
   },
-
-  // Bouton "Tester"
   settingsSpeechModalTestButton: {
     backgroundColor: '#8B5E3C',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
   },
-
-  // Bouton "Tester" désactivé
   settingsSpeechModalTestButtonDisabled: {
     backgroundColor: '#BCAEA1',
   },
-
-  // Bouton "Continuer"
   settingsSpeechModalContinueButton: {
     backgroundColor: '#2E7D32',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
   },
-
-  // Bouton "Continuer" désactivé
-  settingsSpeechModalContinueButtonDisabled: {
-    backgroundColor: '#BCAEA1',
-  },
-
-  // Bouton "Quitter"
   settingsSpeechModalQuitButton: {
     backgroundColor: '#E8D8C8',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
   },
-
-  // Texte du bouton "Quitter"
   settingsSpeechModalQuitButtonText: {
-    color: '#3D2B1F',
+    color: colors.recipeTitle,
     fontWeight: '700',
   },
-
-  // Message de succès "Test validé..."
   settingsSpeechModalSuccessText: {
     color: '#2E7D32',
     fontWeight: '700',
   },
-
-  // ScrollView style pour settings
-  settingsScroll: {
-    flex: 1,
-  },
-
-  settingsScrollContent: {
-    paddingBottom: 120,
-  },
-
-  recipeVoiceInfoRow: {
-  marginTop: 10,
-  alignItems: 'center',
-  },
-
-  recipeVoiceInfoSmallRow: {
-    marginTop: 6,
-    alignItems: 'center',
-  },
-
-  recipeVoiceInfoText: {
-    color: '#5C4033',
-    fontSize: 13,
-  },
-
-  recipeHelpButtonWrapper: {
-    marginTop: 8,
-    alignItems: 'center',
-  },
-
-  recipeHelpButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#E9DCCF',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-
-  recipeHelpButtonText: {
-    color: '#5C4033',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
-  recipeRecognizedWrapper: {
-    marginTop: 12,
-    alignItems: 'center',
-    paddingHorizontal: 24,
-  },
-
-  recipeRecognizedText: {
-    color: '#5C4033',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-
-  recipeActionText: {
-    color: '#5C4033',
-    fontSize: 13,
-    textAlign: 'center',
-    marginTop: 4,
-  },
-
-  recipeHelpModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-
-  recipeHelpModalCard: {
-    width: '100%',
-    maxWidth: 340,
-    backgroundColor: '#FFF8F2',
-    borderRadius: 20,
-    padding: 20,
-  },
-
-  recipeHelpModalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#5C4033',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-
-  recipeHelpModalCommand: {
-    color: '#5C4033',
-    fontSize: 14,
-    marginBottom: 8,
-  },
-
-  recipeHelpModalLastCommand: {
-    color: '#5C4033',
-    fontSize: 14,
-    marginBottom: 16,
-  },
-
-  recipeHelpModalCloseButton: {
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: '#E9DCCF',
-  },
-
-  recipeHelpModalCloseText: {
-    color: '#5C4033',
-    fontWeight: '600',
-  },
-
   settingsSpeechModalMeta: {
     marginTop: 4,
     fontSize: 13,
-    color: '#8C7B6B',
+    color: colors.settingsMuted,
   },
-
   settingsSpeechModalMetaValue: {
     fontWeight: '600',
-    color: '#3D2B1F',
+    color: colors.recipeTitle,
   },
-
-  // Section générique dans Settings
-  settingsSection: {
-    marginBottom: 24,
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: '#FDF7F0',
-    borderWidth: 1,
-    borderColor: '#E1D2C3',
-  },
-
-  settingsSectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#3D2B1F',
-    marginBottom: 8,
-  },
-
-  // Debug box
-  settingsDebugBox: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: '#FFF9F3',
-    borderWidth: 1,
-    borderColor: '#E1D2C3',
-  },
-
-  // Chips pour choisir l'écran (Home / Recipe / Recipe Steps)
-  settingsCommandScreenChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#D3BDA6',
-    marginRight: 8,
-    backgroundColor: '#FFFFFF',
-  },
-
-  settingsCommandScreenChipActive: {
-    backgroundColor: '#C87A3A',
-    borderColor: '#C87A3A',
-  },
-
-  settingsCommandScreenChipText: {
-    fontSize: 13,
-    color: '#3D2B1F',
-    fontWeight: '500',
-  },
-
-  settingsCommandScreenChipTextActive: {
-    color: '#FFFFFF',
-  },
-
-  // Carte pour chaque action de commande vocale
-  settingsCommandCard: {
-    marginBottom: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#E1D2C3',
-  },
-
-  settingsCommandCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  settingsCommandTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#3D2B1F',
-  },
-
-  settingsCommandSubtitle: {
-    marginTop: 2,
-    fontSize: 12,
-    color: '#8C7B6B',
-  },
-
-  settingsCommandAddButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#C87A3A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-
-  settingsCommandWordsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: 8,
-    gap: 6,
-  },
-
-  settingsCommandWordChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: '#F3E0CF',
-  },
-
-  settingsCommandWordChipText: {
-    fontSize: 12,
-    color: '#3D2B1F',
-  },
-
-   modelHelperText: {
-    marginTop: 10,
-    fontSize: 13,
-    color: '#8C7B6B',
-    lineHeight: 18,
-  },
-
-  modelHelperValue: {
-    fontWeight: '600',
-    color: '#3D2B1F',
-  },
-
-    settingsSpeechModalActionsRow: {
+  settingsSpeechModalActionsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',

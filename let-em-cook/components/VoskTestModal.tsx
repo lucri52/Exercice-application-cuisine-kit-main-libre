@@ -1,18 +1,16 @@
-import { commonStyles } from '@/styles/common';
 import { useVoskModel } from '@/hooks/useVoskModel';
+import { commonStyles } from '@/styles/common';
+import { say } from '@/utils/speech';
 import * as Speech from 'expo-speech';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
-
-const say = (text: string) => {
-  Speech.stop();
-  Speech.speak(text, { language: 'fr-FR', pitch: 1, rate: 0.95 });
-};
 
 type Props = {
   visible: boolean;
   onClose: () => void;
 };
+
+// Modal de test de Vosk : lance une session d'écoute, affiche les résultats partiels et finaux, et gère les erreurs.
 
 export default function VoskTestModal({ visible, onClose }: Props) {
   const vosk = useVoskModel();
@@ -38,6 +36,7 @@ export default function VoskTestModal({ visible, onClose }: Props) {
     }
   }, [visible]);
 
+  // lance une session d'écoute Vosk et affiche les résultats partiels et finaux
   const startVoskTest = () => {
     setIsListening(true);
     setVoskPartial('');

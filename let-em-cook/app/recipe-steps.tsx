@@ -8,9 +8,9 @@ import VoiceStatus from '@/components/VoiceStatus';
 import { LOCALE_KEY, MODEL_KEY, STEP_KEY_PREFIX, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
 import { useVoiceSession } from '@/hooks/useVoiceSession';
-import { useVoskModel } from '@/hooks/useVoskModel';
+import { getCachedPreferredModel, useVoskModel } from '@/hooks/useVoskModel';
 import { commonStyles } from '@/styles/common';
-import { SpeechLocale, SpeechModel } from '@/types/speech';
+import { SpeechLocale, SpeechModel, StoredVoiceCommands } from '@/types/speech';
 import { escapeRegExp, normalizeText } from '@/utils/text';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
@@ -43,6 +43,7 @@ const SIDE_PADDING = (width - CARD_WIDTH) / 2;
 const ITEM_FULL_SIZE = CARD_WIDTH + CARD_SPACING;
 const FINISH_REDIRECT_DELAY = 7000;
 
+// table de correspondance pour reconnaître les numéros d'étapes en toutes lettres ("étape trois" → 3)
 const FRENCH_NUMBERS: Record<string, number> = {
   'un': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5,
   'six': 6, 'sept': 7, 'huit': 8, 'neuf': 9, 'dix': 10,
@@ -53,7 +54,7 @@ const FRENCH_NUMBERS: Record<string, number> = {
   'vingt huit': 28, 'vingt neuf': 29, 'trente': 30,
 };
 
-// Returns 1-based step number from "étape N" utterances, or null if no match.
+// extrait le numéro d'étape depuis un énoncé vocal normalisé, retourne null si aucun match
 function parseGotoStep(text: string): number | null {
   const prefixes = ['etape', 'aller a l etape', 'aller etape', 'va a l etape', 'va etape', 'retour a l etape', 'retour etape'];
   for (const prefix of prefixes) {
@@ -67,13 +68,13 @@ function parseGotoStep(text: string): number | null {
 }
 
 type ModalType = 'ingredients' | 'utensils' | 'help' | null;
-type StoredVoiceCommands = Record<string, string[]>;
 
 type RecipeCard = {
   type: 'intro' | 'step' | 'finish';
   text: string;
 };
 
+// écran de suivi des étapes d'une recette, avec commandes vocales et TTS
 
 export default function RecipeStepsScreen() {
   const { id, startAtIntro } = useLocalSearchParams<{
@@ -85,13 +86,15 @@ export default function RecipeStepsScreen() {
   const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appStateRef = useRef(AppState.currentState);
   const shouldResumeOnFocusRef = useRef(false);
+  // indirection pour que le handler AppState appelle toujours la dernière version de cette fonction
   const resumeSpeechRef = useRef<() => void>(() => {});
 
+  // cooldown plus court que l'accueil : les commandes d'étapes doivent réagir rapidement
   const shouldIgnoreCommand = useCommandDebounce(400);
 
   const currentCardIndexRef = useRef(0);
   const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
-  const selectedModelRef = useRef<SpeechModel>('android');
+  const selectedModelRef = useRef<SpeechModel>(getCachedPreferredModel());
   const commandStoreRef = useRef<StoredVoiceCommands>({});
   const onResultRef = useRef<(text: string) => void>(() => {});
 
@@ -102,7 +105,7 @@ export default function RecipeStepsScreen() {
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [lastAction, setLastAction] = useState('');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
-  const [selectedModel, setSelectedModel] = useState<SpeechModel>('android');
+  const [selectedModel, setSelectedModel] = useState<SpeechModel>(getCachedPreferredModel);
 
   const { isListening, navigatingRef, stop } = useVoiceSession({
     localeRef: selectedLocaleRef,
@@ -111,6 +114,7 @@ export default function RecipeStepsScreen() {
     onResult: useCallback((text: string) => onResultRef.current(text), []),
   });
 
+  // nécessaire pour que executeVoiceCommand lise l'état courant de la modale sans closure périmée
   const modalTypeRef = useRef<ModalType>(null);
 
   useEffect(() => {
@@ -176,6 +180,7 @@ export default function RecipeStepsScreen() {
     stop();
   }, [clearRedirectTimeout, stop]);
 
+  // coupe le TTS en cours avant d'en lancer un nouveau pour éviter les chevauchements
   const speakText = useCallback(
     (text: string, onDone?: () => void) => {
       Speech.stop();
@@ -190,6 +195,7 @@ export default function RecipeStepsScreen() {
     [selectedLocale]
   );
 
+  // défile vers la carte demandée et synchronise l'index courant
   const scrollToCard = useCallback(
     (index: number) => {
       const safeIndex = Math.max(0, Math.min(index, cards.length - 1));
@@ -281,6 +287,7 @@ export default function RecipeStepsScreen() {
     }, 1000);
   }, [dish, stopEverything]);
 
+  // relit la carte courante via TTS ; programme la redirection auto si c'est la carte finale
   const resumeCurrentCardSpeech = useCallback(() => {
     if (modalTypeRef.current !== null) return;
     if (!cards.length) return;
@@ -380,6 +387,7 @@ export default function RecipeStepsScreen() {
     }, 250);
   }, [clearRedirectTimeout, speakText]);
 
+  // analyse la transcription et dispatche vers l'action vocale correspondante
   const executeVoiceCommand = useCallback(
     (rawText: string) => {
       const text = normalizeText(rawText);
@@ -621,6 +629,7 @@ export default function RecipeStepsScreen() {
         return;
       }
 
+      // nouveau départ : efface la progression sauvegardée pour recommencer à la carte intro
       if (startAtIntro === 'true') {
         try {
           await AsyncStorage.removeItem(`${STEP_KEY_PREFIX}${id}`);
@@ -817,109 +826,36 @@ export default function RecipeStepsScreen() {
             )}
           />
 
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'center',
-              marginTop: 18,
-            }}
-          >
+          <View style={commonStyles.stepsDotsContainer}>
             {cards.map((_, index) => {
               const isActive = index === currentCardIndex;
-
               return (
                 <View
                   key={index}
-                  style={{
-                    width: isActive ? 18 : 8,
-                    height: 8,
-                    borderRadius: 999,
-                    marginHorizontal: 4,
-                    backgroundColor: isActive ? '#F6EEE3' : '#CBBEAF',
-                  }}
+                  style={[
+                    commonStyles.stepsDot,
+                    isActive ? commonStyles.stepsDotActive : commonStyles.stepsDotInactive,
+                  ]}
                 />
               );
             })}
           </View>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'center',
-              gap: 12,
-              marginTop: 24,
-              flexWrap: 'wrap',
-            }}
-          >
-            <Pressable
-              onPress={openUtensilsModal}
-              style={{
-                backgroundColor: '#F6EEE3',
-                paddingVertical: 12,
-                paddingHorizontal: 18,
-                borderRadius: 12,
-              }}
-            >
-              <Text
-                style={{
-                  color: '#3D2B1F',
-                  fontSize: 16,
-                  fontWeight: '600',
-                }}
-              >
-                Ustensiles
-              </Text>
+          <View style={commonStyles.stepsActionsRow}>
+            <Pressable onPress={openUtensilsModal} style={commonStyles.stepsActionButton}>
+              <Text style={commonStyles.stepsActionButtonText}>Ustensiles</Text>
             </Pressable>
 
-            <Pressable
-              onPress={openIngredientsModal}
-              style={{
-                backgroundColor: '#F6EEE3',
-                paddingVertical: 12,
-                paddingHorizontal: 18,
-                borderRadius: 12,
-              }}
-            >
-              <Text
-                style={{
-                  color: '#3D2B1F',
-                  fontSize: 16,
-                  fontWeight: '600',
-                }}
-              >
-                Ingrédients
-              </Text>
+            <Pressable onPress={openIngredientsModal} style={commonStyles.stepsActionButton}>
+              <Text style={commonStyles.stepsActionButtonText}>Ingrédients</Text>
             </Pressable>
 
-            <Pressable
-              onPress={openHelpModal}
-              style={{
-                backgroundColor: '#F6EEE3',
-                paddingVertical: 12,
-                paddingHorizontal: 18,
-                borderRadius: 12,
-              }}
-            >
-              <Text
-                style={{
-                  color: '#3D2B1F',
-                  fontSize: 16,
-                  fontWeight: '600',
-                }}
-              >
-                Aide
-              </Text>
+            <Pressable onPress={openHelpModal} style={commonStyles.stepsActionButton}>
+              <Text style={commonStyles.stepsActionButtonText}>Aide</Text>
             </Pressable>
           </View>
 
-          <Text
-            style={{
-              marginTop: 16,
-              color: '#F6EEE3',
-              fontSize: 14,
-              textAlign: 'center',
-            }}
-          >
+          <Text style={commonStyles.stepsCounterText}>
             {currentCardIndex + 1} / {totalCards}
           </Text>
 

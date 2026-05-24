@@ -44,9 +44,11 @@ export function useVoiceSession({
   const voiceSessionRef = useRef(0);
   const onResultRef = useRef(onResult);
   const restartRef = useRef<() => void>(() => {});
+  // suit l'état natif réel ; vosk.isListening a un cycle de rendu de retard
   const voskRunningRef = useRef(false);
   const voskStartRef = useRef<() => void>(() => {});
   const androidSubsRef = useRef<{ remove: () => void }[]>([]);
+  // bloque les résultats quand l'app est en arrière-plan — la reconnaissance peut continuer à tourner
   const suspendedRef = useRef(false);
 
   useEffect(() => {
@@ -55,11 +57,13 @@ export function useVoiceSession({
 
   // ── Android listener helpers ───────────────────────────────────────
 
+  // retire tous les listeners de reconnaissance Android en cours
   const teardownAndroid = useCallback(() => {
     androidSubsRef.current.forEach((s) => s.remove());
     androidSubsRef.current = [];
   }, []);
 
+  // branche les quatre listeners Android : start, end, error, result
   const setupAndroid = useCallback(() => {
     androidSubsRef.current = [
       addSpeechRecognitionListener('start', () => {
@@ -97,6 +101,7 @@ export function useVoiceSession({
 
   // ── Android ───────────────────────────────────────────────────────
 
+  // lance la reconnaissance Android avec la locale et le service de reconnaissance actifs
   const startAndroidNavigation = useCallback(
     async (sessionId?: number) => {
       try {
@@ -165,6 +170,7 @@ export function useVoiceSession({
 
   // ── Vosk ──────────────────────────────────────────────────────────
 
+  // démarre l'écoute Vosk si le modèle est prêt, sinon déclenche le chargement
   const startVoskListening = useCallback(() => {
     console.log('[useVoiceSession] startVoskListening — screenFocused=', screenFocusedRef.current, 'navigating=', navigatingRef.current, 'voskRunning=', voskRunningRef.current, 'status=', voskRef.current.status);
     if (!screenFocusedRef.current || navigatingRef.current || voskRunningRef.current) return;
@@ -219,7 +225,7 @@ export function useVoiceSession({
   }, [startVoskListening]);
 
 
-  // ── React to model changes during an active session ───────────────
+  // ── React le changement de modèle ───────────────
 
   const modelInitRef = useRef(false);
   useEffect(() => {
@@ -229,7 +235,7 @@ export function useVoiceSession({
     }
     if (!screenFocusedRef.current) return;
 
-    // Stop whatever is currently running
+    // Arrête le modèle actif
     teardownAndroid();
     stopRecognitionNow();
     if (voskRunningRef.current) {
@@ -239,17 +245,22 @@ export function useVoiceSession({
     restartingRef.current = false;
     setIsListening(false);
 
-    // Start the new model
+    // Démarre le nouveau model
     voiceSessionRef.current += 1;
     const sessionId = voiceSessionRef.current;
 
     if (modelRef.current === 'vosk') {
-      startVoskListening();
+      // Delai le démarrage de Vosk pour laisser le temps à l'UI de se stabiliser après le changement de modèle,
+      setTimeout(() => {
+        if (screenFocusedRef.current && !navigatingRef.current && !voskRunningRef.current) {
+          startVoskListening();
+        }
+      }, 500);
     } else {
       setupAndroid();
       startAndroidNavigation(sessionId);
     }
-  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model]); 
 
   // ── Focus lifecycle ───────────────────────────────────────────────
 
@@ -269,6 +280,7 @@ export function useVoiceSession({
           if (v.status !== 'loading') v.load();
         }
 
+        // l'écran peut monter avant que le modèle ait fini de se charger
         const cancelReady = whenVoskReady(() => {
           if (screenFocusedRef.current && !voskRunningRef.current) {
             startVoskListening();
@@ -304,7 +316,7 @@ export function useVoiceSession({
     }, [startAndroidNavigation, startVoskListening, setupAndroid, teardownAndroid]),
   );
 
-  // ── AppState: restart recognition after sleep/wake ────────────────
+  // ── AppState: redémarre la reconnaissance après sommeil/réveil ────────────────
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -333,7 +345,7 @@ export function useVoiceSession({
       }
     });
     return () => subscription.remove();
-  }, [startAndroidNavigation, setupAndroid, teardownAndroid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [startAndroidNavigation, setupAndroid, teardownAndroid]); 
 
   // ── Stop ──────────────────────────────────────────────────────────
 

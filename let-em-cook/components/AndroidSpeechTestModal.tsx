@@ -1,5 +1,6 @@
 import { commonStyles } from '@/styles/common';
 import { SpeechLocale } from '@/types/speech';
+import { say } from '@/utils/speech';
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
@@ -16,10 +17,7 @@ type Props = {
   permissionGranted: boolean | null;
 };
 
-const say = (text: string) => {
-  Speech.stop();
-  Speech.speak(text, { language: 'fr-FR', pitch: 1, rate: 0.95 });
-};
+// Ce composant est un outil de test pour la reconnaissance vocale Android, permettant de vérifier que la configuration choisie fonctionne correctement sur l'appareil de l'utilisateur.
 
 export default function AndroidSpeechTestModal({
   visible,
@@ -34,6 +32,7 @@ export default function AndroidSpeechTestModal({
   const recognizedTextRef = useRef('');
   const [pendingTranscript, setPendingTranscript] = useState('');
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
+  // ref en miroir de l'état pour que les handlers d'événements ne capturent pas une valeur périmée
   const awaitingConfirmationRef = useRef(false);
   const [validatedWords, setValidatedWords] = useState<string[]>([]);
   const wasVisibleRef = useRef(false);
@@ -105,6 +104,7 @@ export default function AndroidSpeechTestModal({
     }
   };
 
+  // stoppe la reconnaissance avant de parler pour éviter que "oui/non" soit capturé comme nouvelle transcription
   const askForConfirmation = (transcript: string) => {
     console.log('[AndroidSpeechTestModal] askForConfirmation:', transcript);
     const clean = transcript.trim();

@@ -1,7 +1,9 @@
+import { colors, commonStyles } from '@/styles/common';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
+// Liste des commandes disponibles sur l'écran des étapes — à garder en phase avec recipe-steps.tsx
 const HELP_COMMANDS = [
   'étape suivante',
   'étape précédente',
@@ -35,27 +37,27 @@ export default function StepModal({ visible, title, list, isHelp, onClose, onPla
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={commonStyles.stepModalOverlay}>
+        <Pressable style={commonStyles.stepModalBackdrop} onPress={onClose} />
 
-        <View style={styles.center}>
-          <Pressable style={styles.card} onPress={() => {}}>
-            <Text style={styles.title}>{title}</Text>
+        <View style={commonStyles.stepModalCenter}>
+          <Pressable style={commonStyles.stepModalCard} onPress={() => {}}>
+            <Text style={commonStyles.stepModalTitle}>{title}</Text>
 
-            <ScrollView style={styles.listScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView style={commonStyles.stepModalListScroll} showsVerticalScrollIndicator={false}>
               {(isHelp ? HELP_COMMANDS : list).map((item, index) => (
-                <Text key={index} style={styles.item}>• {item}</Text>
+                <Text key={index} style={commonStyles.recipeListItem}>• {item}</Text>
               ))}
             </ScrollView>
 
-            <View style={styles.actions}>
-              <Pressable onPress={onClose} style={styles.closeButton}>
-                <Text style={styles.closeText}>Fermer</Text>
+            <View style={commonStyles.stepModalActions}>
+              <Pressable onPress={onClose} style={commonStyles.stepModalCloseButton}>
+                <Text style={commonStyles.stepModalCloseText}>Fermer</Text>
               </Pressable>
 
-              <Pressable onPress={onPlay} style={styles.playButton}>
-                <Ionicons name="play" size={18} color="#FFFFFF" />
-                <Text style={styles.playText}>Play</Text>
+              <Pressable onPress={onPlay} style={commonStyles.stepModalPlayButton}>
+                <Ionicons name="play" size={18} color={colors.white} />
+                <Text style={commonStyles.stepModalPlayText}>Play</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -64,70 +66,3 @@ export default function StepModal({ visible, title, list, isHelp, onClose, onPla
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  center: {
-    justifyContent: 'center',
-  },
-  card: {
-    backgroundColor: '#FFF8F0',
-    borderRadius: 18,
-    padding: 20,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#3D2B1F',
-    marginBottom: 16,
-  },
-  listScroll: {
-    maxHeight: 320,
-  },
-  item: {
-    fontSize: 16,
-    color: '#4A382C',
-    marginBottom: 8,
-    lineHeight: 24,
-  },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 20,
-  },
-  closeButton: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    backgroundColor: '#E6DED2',
-  },
-  closeText: {
-    color: '#3D2B1F',
-    fontWeight: '600',
-  },
-  playButton: {
-    backgroundColor: '#9BE27A',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  playText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-});

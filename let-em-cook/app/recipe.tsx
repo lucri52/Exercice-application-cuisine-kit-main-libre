@@ -3,13 +3,13 @@ import { dishes } from '@/assets/data/dishes';
 import Header from '@/components/Header';
 import HelpModal from '@/components/HelpModal';
 import RecipeNotFound from '@/components/RecipeNotFound';
-import { commonStyles } from '@/styles/common';
 import { LOCALE_KEY, MODEL_KEY, STEP_KEY_PREFIX, VOICE_COMMANDS_KEY } from '@/constants/storage';
 import { useCommandDebounce } from '@/hooks/useCommandDebounce';
 import { useVoiceSession } from '@/hooks/useVoiceSession';
-import { useVoskModel } from '@/hooks/useVoskModel';
-import { SpeechLocale, SpeechModel } from '@/types/speech';
-import { normalizeText } from '@/utils/text';
+import { getCachedPreferredModel, useVoskModel } from '@/hooks/useVoskModel';
+import { colors, commonStyles } from '@/styles/common';
+import { SpeechLocale, SpeechModel, StoredVoiceCommands } from '@/types/speech';
+import { getMicStatus, normalizeText } from '@/utils/text';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
@@ -24,18 +24,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+// pixels parcourus à chaque commande vocale de défilement
 const SCROLL_AMOUNT = 260;
 
-type StoredVoiceCommands = Record<string, string[]>;
-
-function getMicStatus(isListening: boolean, model: SpeechModel, voskStatus: string) {
-  if (isListening) return 'écoute active';
-  if (model === 'vosk') {
-    if (voskStatus === 'loading') return 'chargement modèle...';
-    if (voskStatus === 'idle' || voskStatus === 'error') return 'modèle non chargé';
-  }
-  return 'relance...';
-}
+// écran affichant les détails d'une recette, avec support vocal pour la navigation et le défilement
 
 export default function RecipeScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -45,7 +37,7 @@ export default function RecipeScreen() {
   const [recognizedCommand, setRecognizedCommand] = useState('');
   const [lastAction, setLastAction] = useState('');
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
-  const [selectedModel, setSelectedModel] = useState<SpeechModel>('android');
+  const [selectedModel, setSelectedModel] = useState<SpeechModel>(getCachedPreferredModel);
 
   const isDuplicateCommand = useCommandDebounce();
   const vosk = useVoskModel();
@@ -53,8 +45,9 @@ export default function RecipeScreen() {
   const scrollViewRef = useRef<ScrollView>(null);
   const currentScrollYRef = useRef(0);
   const selectedLocaleRef = useRef<SpeechLocale>('fr-BE');
-  const selectedModelRef = useRef<SpeechModel>('android');
+  const selectedModelRef = useRef<SpeechModel>(getCachedPreferredModel());
   const commandStoreRef = useRef<StoredVoiceCommands>({});
+  // ref stable pour que useVoiceSession ne recrée pas ses callbacks à chaque rendu
   const onResultRef = useRef<(text: string) => void>(() => {});
 
   const { isListening, navigatingRef, stop } = useVoiceSession({
@@ -105,6 +98,7 @@ export default function RecipeScreen() {
     setLastAction('Défilement vers le haut');
   }, []);
 
+  // analyse la transcription et applique la commande correspondante (défilement, navigation, aide)
   const executeVoiceCommand = useCallback(
     (rawText: string) => {
       const text = normalizeText(rawText);
@@ -275,7 +269,7 @@ export default function RecipeScreen() {
                 style={commonStyles.recipePlayButton}
                 onPress={handleGoToSteps}
               >
-                <Ionicons name="play" size={18} color="#FFFFFF" />
+                <Ionicons name="play" size={18} color={colors.white} />
                 <Text style={commonStyles.recipePlayButtonText}>
                   {totalSteps > 0 ? `Étape ${displayedStepNumber}` : 'Play'}
                 </Text>
@@ -290,42 +284,42 @@ export default function RecipeScreen() {
           </View>
 
           {selectedModel === 'android' && (
-            <View style={commonStyles.recipeVoiceInfoRow}>
-              <Text style={commonStyles.recipeVoiceInfoText}>
+            <View style={commonStyles.voiceInfoRow}>
+              <Text style={commonStyles.voiceInfoLabel}>
                 Variante vocale : {selectedLocale}
               </Text>
             </View>
           )}
 
-          <View style={commonStyles.recipeVoiceInfoSmallRow}>
-            <Text style={commonStyles.recipeVoiceInfoText}>
+          <View style={commonStyles.voiceInfoSmallRow}>
+            <Text style={commonStyles.voiceInfoLabel}>
               Statut micro : {getMicStatus(isListening, selectedModel, vosk.status)} | {selectedModel}
             </Text>
           </View>
 
-          <View style={commonStyles.recipeVoiceInfoSmallRow}>
-            <Text style={commonStyles.recipeVoiceInfoText}>
+          <View style={commonStyles.voiceInfoSmallRow}>
+            <Text style={commonStyles.voiceInfoLabel}>
               Commandes : vers le bas, vers le haut, commencer les étapes, ouvre les paramètres, menu principal
             </Text>
           </View>
 
-          <View style={commonStyles.recipeHelpButtonWrapper}>
+          <View style={commonStyles.helpButtonWrapper}>
             <Pressable
               onPress={() => setHelpVisible(true)}
               style={commonStyles.recipeHelpButton}
               hitSlop={10}
             >
-              <Ionicons name="help-circle-outline" size={14} color="#5C4033" />
-              <Text style={commonStyles.recipeHelpButtonText}>Aide</Text>
+              <Ionicons name="help-circle-outline" size={14} color={colors.mutedBrown} />
+              <Text style={commonStyles.helpButtonText}>Aide</Text>
             </Pressable>
           </View>
 
           {recognizedCommand ? (
-            <View style={commonStyles.recipeRecognizedWrapper}>
-              <Text style={commonStyles.recipeRecognizedText}>
+            <View style={commonStyles.recognizedWrapper}>
+              <Text style={commonStyles.recognizedText}>
                 Entendu : {recognizedCommand}
               </Text>
-              <Text style={commonStyles.recipeActionText}>
+              <Text style={commonStyles.actionText}>
                 Action : {lastAction || 'Aucune'}
               </Text>
             </View>

@@ -1,5 +1,6 @@
 import { commonStyles } from '@/styles/common';
-import { SpeechLocale } from '@/types/speech';
+import { SpeechLocale, StoredVoiceCommands } from '@/types/speech';
+import { say } from '@/utils/speech';
 import { normalizeText } from '@/utils/text';
 import {
   ExpoSpeechRecognitionModule,
@@ -8,8 +9,6 @@ import {
 import * as Speech from 'expo-speech';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, Text, View } from 'react-native';
-
-type StoredVoiceCommands = Record<string, string[]>;
 
 type VoiceCommandConfig = {
   id: string;
@@ -25,10 +24,7 @@ type Props = {
   onSaved: (nextStore: StoredVoiceCommands) => void;
 };
 
-const say = (text: string) => {
-  Speech.stop();
-  Speech.speak(text, { language: 'fr-FR', pitch: 1, rate: 0.95 });
-};
+// Ce composant gère l'apprentissage d'une nouvelle commande vocale : il écoute l'utilisateur prononcer la commande, lui demande de confirmer le texte reconnu, et valide la commande si elle est répétée 3 fois de manière cohérente.
 
 export default function LearningModal({
   visible,
@@ -162,6 +158,7 @@ export default function LearningModal({
     if (event.isFinal) askForConfirmation(t);
   });
 
+  // valide le mot prononcé : 1ère occurrence → définit le candidat, suivantes → vérifient la cohérence
   const handleConfirmLearningWord = async () => {
     console.log('[LearningModal] handleConfirmLearningWord — pending=', pendingTranscript, 'candidate=', learningCandidate, 'validated=', learningValidatedWords.length);
     if (!pendingTranscript || !commandConfig) return;
@@ -180,6 +177,7 @@ export default function LearningModal({
       return;
     }
 
+    // mot différent du candidat — on rejette pour ne pas enregistrer une commande incohérente
     if (normalized !== learningCandidate) {
       setLearningError(
         `Commande différente détectée : "${normalized}" au lieu de "${learningCandidate}".`,

@@ -1,12 +1,12 @@
+import { colors } from '@/styles/common';
 import { Stack } from 'expo-router';
 
 export default function RootLayout() {
   return (
     <Stack
       screenOptions={{
-        // On définit la couleur de fond par défaut pour tous les écrans du Stack
-        contentStyle: { backgroundColor: '#F4EBDD' },
-        headerShown: false, // On utilise nos propres headers
+        contentStyle: { backgroundColor: colors.homeBgLight },
+        headerShown: false,
       }}
     >
       <Stack.Screen name="index" />

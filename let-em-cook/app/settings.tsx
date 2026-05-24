@@ -2,10 +2,11 @@ import AndroidSpeechTestModal from '@/components/AndroidSpeechTestModal';
 import Header from '@/components/Header';
 import LearningModal from '@/components/LearningModal';
 import VoskTestModal from '@/components/VoskTestModal';
-import { useVoskModel } from '@/hooks/useVoskModel';
-import { commonStyles } from '@/styles/common';
 import { LOCALE_KEY, MODEL_KEY, VOICE_COMMANDS_KEY } from '@/constants/storage';
-import { SpeechLocale, SpeechModel } from '@/types/speech';
+import { getCachedPreferredModel, setCachedPreferredModel, useVoskModel } from '@/hooks/useVoskModel';
+import { colors, commonStyles } from '@/styles/common';
+import { SpeechLocale, SpeechModel, StoredVoiceCommands } from '@/types/speech';
+import { say } from '@/utils/speech';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ExpoSpeechRecognitionModule,
@@ -36,7 +37,7 @@ type VoiceCommandConfig = {
   screen: CommandScreen;
 };
 
-type StoredVoiceCommands = Record<string, string[]>;
+// ce sont les options proposées dans le dropdown de sélection du modèle de reconnaissance vocale
 
 const speechModels = [
   {
@@ -101,10 +102,7 @@ const InfoRow = ({ label, value }: { label: string; value: string }) => (
   </View>
 );
 
-const say = (text: string) => {
-  Speech.stop();
-  Speech.speak(text, { language: 'fr-FR', pitch: 1, rate: 0.95 });
-};
+// écran de paramètres de l'app : choix du modèle de reconnaissance vocale, test des fonctionnalités, gestion des commandes vocales personnalisées
 
 export default function SettingsScreen() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -112,7 +110,7 @@ export default function SettingsScreen() {
   const [debugOpen, setDebugOpen] = useState(false);
   const [modelInfoOpen, setModelInfoOpen] = useState(false);
 
-  const [selectedModel, setSelectedModel] = useState<SpeechModel>('android');
+  const [selectedModel, setSelectedModel] = useState<SpeechModel>(getCachedPreferredModel);
   const [selectedLocale, setSelectedLocale] = useState<SpeechLocale>('fr-BE');
   const [effectiveLocale, setEffectiveLocale] = useState<SpeechLocale>('fr-FR');
 
@@ -227,6 +225,7 @@ export default function SettingsScreen() {
     await saveCommandStore(nextStore);
   };
 
+  // pourrait vérifier les locales installées et basculer sur fr-FR si la locale choisie est absente
   const resolveSupportedLocale = async (locale: SpeechLocale): Promise<SpeechLocale> => locale;
 
   const requestAndroidSpeechTest = async () => {
@@ -316,6 +315,8 @@ export default function SettingsScreen() {
 
   const handleSelectModel = async (value: SpeechModel) => {
     console.log('[Settings] handleSelectModel →', value, '| current vosk.status=', vosk.status);
+    // mise à jour synchrone du cache : les écrans qui montent avant AsyncStorage lisent la bonne valeur
+    setCachedPreferredModel(value);
     setDropdownOpen(false);
     setSelectedModel(value);
     await AsyncStorage.setItem(MODEL_KEY, value);
@@ -336,6 +337,7 @@ export default function SettingsScreen() {
     await AsyncStorage.setItem(LOCALE_KEY, locale);
   };
 
+  // récupère les informations sur les services Android de reconnaissance disponibles
   const loadSpeechDebugInfo = async () => {
     try {
       setDebugLoading(true);
@@ -421,7 +423,7 @@ export default function SettingsScreen() {
                 <Ionicons
                   name={dropdownOpen ? 'chevron-up' : 'chevron-down'}
                   size={20}
-                  color="#3D2B1F"
+                  color={colors.settingsText}
                 />
               </Pressable>
 
@@ -491,7 +493,7 @@ export default function SettingsScreen() {
                   <Ionicons
                     name={variantDropdownOpen ? 'chevron-up' : 'chevron-down'}
                     size={20}
-                    color="#3D2B1F"
+                    color={colors.settingsText}
                   />
                 </Pressable>
 
@@ -550,7 +552,7 @@ export default function SettingsScreen() {
                 <Ionicons
                   name={modelInfoOpen ? 'chevron-up' : 'chevron-down'}
                   size={20}
-                  color="#3D2B1F"
+                  color={colors.settingsText}
                 />
               </Pressable>
 
@@ -735,7 +737,7 @@ export default function SettingsScreen() {
                   <Ionicons
                     name={debugOpen ? 'chevron-up' : 'chevron-down'}
                     size={20}
-                    color="#3D2B1F"
+                    color={colors.settingsText}
                   />
                 </Pressable>
 
@@ -814,7 +816,7 @@ export default function SettingsScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                style={{ marginTop: 12 }}
+                style={commonStyles.settingsCommandScreensScroll}
               >
                 {commandScreens.map((item) => {
                   const isSelected = selectedCommandScreen === item.value;
@@ -843,7 +845,7 @@ export default function SettingsScreen() {
                 })}
               </ScrollView>
 
-              <View style={{ marginTop: 14 }}>
+              <View style={commonStyles.settingsCommandsListContainer}>
                 {visibleCommands.map((config) => {
                   const customCommands = commandStore[config.id] ?? [];
 
@@ -853,7 +855,7 @@ export default function SettingsScreen() {
                       style={commonStyles.settingsCommandCard}
                     >
                       <View style={commonStyles.settingsCommandCardHeader}>
-                        <View style={{ flex: 1 }}>
+                        <View style={commonStyles.settingsCommandCardBody}>
                           <Text style={commonStyles.settingsCommandTitle}>
                             {config.label}
                           </Text>
@@ -866,7 +868,7 @@ export default function SettingsScreen() {
                           onPress={() => openLearningModal(config)}
                           style={commonStyles.settingsCommandAddButton}
                         >
-                          <Ionicons name="add" size={18} color="#FFFFFF" />
+                          <Ionicons name="add" size={18} color={colors.white} />
                         </Pressable>
                       </View>
 
@@ -886,7 +888,7 @@ export default function SettingsScreen() {
                                 onPress={() => deleteCustomWord(config.id, word)}
                                 hitSlop={8}
                               >
-                                <Ionicons name="close" size={14} color="#888" />
+                                <Ionicons name="close" size={14} color={colors.settingsMuted} />
                               </Pressable>
                             </View>
                           ))}

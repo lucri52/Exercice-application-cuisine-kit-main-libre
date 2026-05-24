@@ -10,6 +10,9 @@ type HeaderProps = {
   rightIcon: HeaderRightIcon;
 };
 
+
+// Composant d'en-tête personnalisé
+
 export default function Header({ rightIcon }: HeaderProps) {
   const handleLogoPress = () => {
     router.push('/');
@@ -36,6 +39,7 @@ export default function Header({ rightIcon }: HeaderProps) {
     </Pressable>
   );
 
+  // back-settings : flèche retour au centre, paramètres à droite — les écrans recette ont besoin des deux boutons
   const renderCenter = () => {
     if (rightIcon === 'back-settings') {
       return (
@@ -55,6 +59,8 @@ export default function Header({ rightIcon }: HeaderProps) {
     return <View style={commonStyles.headerPlaceholder} />;
   };
 
+  // paramètres à droite
+
   const renderRight = () => {
     if (rightIcon === 'settings') {
       return (
@@ -71,6 +77,8 @@ export default function Header({ rightIcon }: HeaderProps) {
       );
     }
 
+  // flèche retour à droite
+
     if (rightIcon === 'back') {
       return (
         <Pressable
@@ -85,6 +93,8 @@ export default function Header({ rightIcon }: HeaderProps) {
         </Pressable>
       );
     }
+
+  // paramètres à droite + flèche retour au centre
 
     if (rightIcon === 'back-settings') {
       return (
